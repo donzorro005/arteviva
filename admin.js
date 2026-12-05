@@ -257,9 +257,74 @@
       } else {
         var br = el("button", "btn o sm", "Volver a pendiente"); br.onclick = function () { cambiaEstado(p, { estado: "pendiente", monto_final: null, cerrado_en: null }, "Pedido devuelto a pendientes"); }; acc.appendChild(br);
       }
+      var be = el("button", "btn o sm", "Editar pedido"); be.onclick = function () { abrirEditarPedido(p); }; acc.appendChild(be);
       c.appendChild(acc); L.appendChild(c);
     });
   }
+
+  /* ---------- editar un pedido (agregar o quitar productos, cambiar cantidades) ---------- */
+  var EP = null;
+  function productosTienda() {
+    var T = window.AV && AV.tienda && AV.tienda.datos(), l = [];
+    if (!T || !T.prods) return l;
+    var G = {}; T.grupos.forEach(function (g) { G[g.id] = g; });
+    T.prods.forEach(function (p) { var g = G[p.grupo_id], n = (g && g.prefijo || "") + p.nombre, vs = T.vars.filter(function (v) { return v.producto_id === p.id; });
+      if (g && g.con_tamanos) vs.forEach(function (v) { if (v.precio != null) l.push({ n: n + " – " + v.nombre, p: v.precio }); });
+      else if (vs.length) vs.forEach(function (v) { if (p.precio != null) l.push({ n: n + " – " + v.nombre, p: p.precio }); });
+      else if (p.precio != null) l.push({ n: n, p: p.precio }); });
+    return l.sort(function (a, b) { return a.n.localeCompare(b.n, "es"); });
+  }
+  function filaItem(it) {
+    var f = el("div", "de-f"), q = el("input"), n = el("input"), pr = el("input"), x = el("button", "ico", "✕"), s = el("div", "mu");
+    q.type = "number"; q.min = "1"; q.step = "1"; q.inputMode = "numeric"; q.value = it.q || 1; q.className = "de-q"; q.setAttribute("aria-label", "Cantidad");
+    n.maxLength = 160; n.value = it.n || ""; n.className = "de-n"; n.placeholder = "Producto"; n.setAttribute("aria-label", "Producto");
+    pr.type = "number"; pr.min = "0"; pr.step = "1"; pr.inputMode = "numeric"; pr.value = it.p != null ? it.p : ""; pr.className = "de-p"; pr.placeholder = "₡ c/u"; pr.setAttribute("aria-label", "Precio por unidad");
+    x.type = "button"; x.title = "Quitar"; x.setAttribute("aria-label", "Quitar producto"); x.onclick = function () { f.remove(); recalcula(true); };
+    [q, pr].forEach(function (i) { i.oninput = function () { recalcula(true); }; });
+    f.appendChild(q); f.appendChild(n); f.appendChild(pr); f.appendChild(x); f.appendChild(s); $("de-items").appendChild(f); return f;
+  }
+  function leeItems() {
+    return [].map.call($("de-items").children, function (f) {
+      var q = Math.max(1, Math.round(+f.querySelector(".de-q").value || 1)), p = Math.max(0, Math.round(+f.querySelector(".de-p").value || 0));
+      f.querySelector(".mu").textContent = q + " × " + C.money(p) + " = " + C.money(q * p);
+      return { n: f.querySelector(".de-n").value.trim().slice(0, 160), q: Math.min(999, q), p: p, t: Math.min(999, q) * p };
+    });
+  }
+  function recalcula(cambiaTotal) {
+    var its = leeItems(), suma = its.reduce(function (a, i) { return a + i.t; }, 0), nuevo = Math.max(0, EP.total + (suma - EP.suma));
+    if (cambiaTotal && !EP.manual) $("de-total").value = nuevo;
+    $("de-calc").textContent = "Antes: " + C.money(EP.total) + " · productos ahora: " + C.money(suma);
+  }
+  function abrirEditarPedido(p) {
+    var its = (p.items || []).map(function (i) { return { n: i.n, q: i.q || 1, p: i.p != null ? i.p : (i.t && i.q ? Math.round(i.t / i.q) : 0) }; });
+    EP = { p: p, total: C.montoVenta(p), suma: its.reduce(function (a, i) { return a + i.q * i.p; }, 0), manual: false };
+    $("de-tit").textContent = "Editar pedido #" + p.id + (p.nombre ? " · " + p.nombre : ""); $("de-msg").textContent = ""; $("de-items").textContent = "";
+    its.forEach(filaItem); $("de-total").value = EP.total; recalcula(false);
+    var S = $("de-agregar"), llena = function () { S.length = 1; productosTienda().forEach(function (x, i) { var o = el("option", "", x.n + " · " + C.money(x.p)); o.value = i; S.appendChild(o); }); S._l = productosTienda(); };
+    llena(); if (!S._l.length && window.AV && AV.tienda) AV.tienda.cargar().then(llena, function () {});
+    var D = $("d-editped"); D.returnValue = ""; D.showModal();
+  }
+  $("de-agregar").onchange = function () {
+    var x = this._l && this._l[+this.value]; this.value = ""; if (!x) return;
+    var ya = [].filter.call($("de-items").children, function (f) { return f.querySelector(".de-n").value.trim() === x.n; })[0];
+    if (ya) { var q = ya.querySelector(".de-q"); q.value = (+q.value || 0) + 1; q.focus(); } else filaItem({ n: x.n, q: 1, p: x.p }).querySelector(".de-q").focus();
+    recalcula(true);
+  };
+  $("de-otro").onclick = function () { filaItem({ n: "", q: 1, p: 0 }).querySelector(".de-n").focus(); recalcula(true); };
+  $("de-total").oninput = function () { EP.manual = true; };
+  $("f-editped").addEventListener("submit", async function (e) {
+    if (!e.submitter || e.submitter.value !== "si") return; e.preventDefault();
+    var its = leeItems(), M = $("de-msg"), tot = Math.round(+$("de-total").value);
+    if (!its.length) { M.textContent = "El pedido necesita al menos un producto. Si ya no va, mejor cancélalo."; return; }
+    if (its.some(function (i) { return !i.n; })) { M.textContent = "Cada producto necesita un nombre."; return; }
+    if (!(tot >= 0)) { M.textContent = "Escribe el total del pedido."; return; }
+    var p = EP.p, cuerpo = { items: its, subtotal: its.reduce(function (a, i) { return a + i.t; }, 0), total: tot };
+    if (p.monto_final != null) cuerpo.monto_final = tot;
+    $("de-ok").disabled = true;
+    try { await api("/rest/v1/pedidos?id=eq." + p.id, { method: "PATCH", prefer: "return=minimal", body: cuerpo }); $("d-editped").close(); toast("Pedido actualizado"); await recargar(); }
+    catch (er) { if (er.status !== 401) M.textContent = errorTxt(er); }
+    $("de-ok").disabled = false;
+  });
   async function cambiaEstado(p, cambios, ok) {
     try { await api("/rest/v1/pedidos?id=eq." + p.id, { method: "PATCH", body: cambios, prefer: "return=minimal" }); toast(ok); await recargar(); }
     catch (e) { if (e.status !== 401) toast(errorTxt(e)); }

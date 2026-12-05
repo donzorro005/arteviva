@@ -3,8 +3,10 @@
 (function () {
   "use strict";
   var C = window.AVCalc, AV = window.AV, el = AV.el, api = AV.api, $ = function (i) { return document.getElementById(i); };
-  var E = { costos: {}, ajustes: { meta: 0, margen: 20 }, visitas: [], catalogo: [], faltaSql: false, cargado: false, errores: {} }, periodoTop = "mes";
+  var E = { costos: {}, ajustes: { meta: 0, margen: ALARMA }, combo: null, visitas: [], catalogo: [], faltaSql: false, cargado: false, errores: {} }, periodoTop = "mes";
 
+  var MARGEN_MIN = 0, ALARMA = 10; // la alarma de precio bajo salta cuando el margen es menor al 10 % (se puede cambiar en «Cambiar margen mínimo»)
+  function pct(n) { return String(n).replace(".", ","); }
   function mesHoy() { return AV.hoy().slice(0, 7); }
   function plural(n, uno, varios) { return n + " " + (n === 1 ? uno : varios); }
   function vacio(cont, txt, accion, fn) {
@@ -19,6 +21,17 @@
     }); }); });
     return l;
   }
+  // Productos y tamaños de la tienda con su precio. Usa los datos completos del panel (incluye lo oculto) si ya cargaron.
+  function listaTienda() {
+    var T = AV.tienda && AV.tienda.datos();
+    if (!T || !T.prods || !T.prods.length) return E.catalogo;
+    var G = {}, l = []; T.grupos.forEach(function (g) { G[g.id] = g; });
+    T.prods.forEach(function (p) { var g = G[p.grupo_id], n = (g && g.prefijo || "") + p.nombre;
+      if (g && g.con_tamanos) T.vars.filter(function (v) { return v.producto_id === p.id; }).forEach(function (v) { l.push({ n: n + " – " + v.nombre, p: v.precio }); });
+      else l.push({ n: n, p: p.precio }); });
+    return l;
+  }
+  function revision(margen) { var T = AV.tienda && AV.tienda.datos(); return T && T.prods && T.prods.length ? C.revisarPrecios(T, E.costos, margen, E.combo) : null; }
   // Una tabla que no existe responde 404 (o 400 con la columna): quiere decir que falta correr el SQL.
   function faltaTabla(e) { return e && (e.status === 404 || e.status === 400); }
 
@@ -29,12 +42,18 @@
       guarda("costos", api("/rest/v1/costos?select=clave,costo")),
       guarda("ajustes", api("/rest/v1/panel_ajustes?select=clave,valor")),
       guarda("visitas", api("/rest/v1/visitas?select=*&dia=gte." + desde)),
-      guarda("catalogo", api("/rest/v1/rpc/catalogo_publico", { method: "POST", body: {} }))
+      guarda("catalogo", api("/rest/v1/rpc/catalogo_publico", { method: "POST", body: {} })),
+      guarda("combo", api("/rest/v1/ajustes?clave=eq.combo&select=valor")),
+      // datos completos de la tienda (con lo oculto y los id), para revisar y corregir precios
+      AV.tienda ? AV.tienda.cargar().catch(function () {}) : null
     ]);
+    if (r[4]) E.combo = r[4][0] ? r[4][0].valor : null;
     if (r[0]) { E.costos = {}; r[0].forEach(function (x) { E.costos[x.clave] = x.costo; }); }
     if (r[1]) {
       var aj = function (k) { return (r[1].filter(function (x) { return x.clave === k; })[0] || {}).valor; };
-      E.ajustes = Object.assign({ meta: 0, margen: 20 }, aj("panel"));
+      E.ajustes = Object.assign({ meta: 0, margen: ALARMA }, aj("panel"));
+      // versión 2: la alarma pasó a 10 %. Un margen guardado antes (20 o 30 %) se cambia una sola vez a 10 %.
+      if (E.ajustes.margen_v !== 2) { E.ajustes = Object.assign({}, E.ajustes, { margen: ALARMA, margen_v: 2 }); api("/rest/v1/panel_ajustes", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: { clave: "panel", valor: E.ajustes } }).catch(function () {}); }
     }
     if (r[2]) E.visitas = r[2];
     if (r[3]) E.catalogo = aplanar(r[3]);
@@ -45,9 +64,19 @@
   function pintar() {
     if (!E.cargado) { ["dsp", "meta", "emb", "catm", "top", "bajos"].forEach(function (i) { $(i).textContent = ""; $(i).appendChild(el("p", "vacio", "Cargando…")); }); return; }
     var D = AV.datos();
-    pintarAviso(D); pintarDespacho(D); pintarMeta(D); pintarEmbudo(D); pintarCatalogo(D); pintarTop(D); pintarBajos();
+    pintarAviso(D); pintarAlarma(); pintarDespacho(D); pintarMeta(D); pintarEmbudo(D); pintarCatalogo(D); pintarTop(D); pintarBajos();
   }
-  function gananciaMes(D) { return C.gananciaReal(D.pedidos, D.gastos, mesHoy(), E.costos, AV.conta.categoriasOk(), AV.conta.provision(mesHoy())); }
+  function gananciaMes(D) { return C.gananciaReal(D.pedidos, D.gastos, mesHoy(), AV.dash.costos() || E.costos, AV.conta.categoriasOk(), AV.conta.provision(mesHoy())); }
+  // Alarma arriba en Inicio: productos, tamaños o combos con margen menor al mínimo.
+  function pintarAlarma() {
+    var A = $("dash-bajo"); A.textContent = ""; A.hidden = true;
+    var R = revision(E.ajustes.margen); if (!R || !R.bajos.length) return;
+    var n = R.bajos.length, t = el("div");
+    t.appendChild(el("b", "", "⚠ " + plural(n, "precio con margen menor al ", "precios con margen menor al ") + E.ajustes.margen + " %"));
+    t.appendChild(el("div", "", R.bajos.slice(0, 3).map(function (x) { return x.n + " (" + pct(x.margen) + " %)"; }).join(" · ") + (n > 3 ? " y " + (n - 3) + " más" : "")));
+    var b = el("button", "btn sm", "Ver y ajustar"); b.type = "button"; b.onclick = abrirAjuste;
+    A.appendChild(t); A.appendChild(b); A.hidden = false;
+  }
   function pintarAviso(D) {
     var A = $("dash-av"); A.textContent = ""; A.hidden = true;
     if (E.faltaSql) { A.hidden = false; A.textContent = "Para ver la ganancia real, la meta y las fechas de entrega, falta correr supabase/etapa5-panel.sql en Supabase."; return; }
@@ -107,8 +136,8 @@
   async function guardarMeta(e) {
     if (e.submitter && e.submitter.value === "no") return; e.preventDefault();
     var meta = Math.round(+$("dm-meta").value || 0), margen = Math.round(+$("dm-margen").value);
-    if (meta < 0 || !(margen >= 0 && margen <= 100)) { $("dm-msg").textContent = "Revisa la meta y el margen (de 0 a 100)."; return; }
-    try { await api("/rest/v1/panel_ajustes", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: { clave: "panel", valor: Object.assign({}, E.ajustes, { meta: meta, margen: margen }) } }); E.ajustes = Object.assign({}, E.ajustes, { meta: meta, margen: margen }); $("d-meta").close(); AV.toast("Meta guardada"); pintar(); }
+    if (meta < 0 || !(margen >= MARGEN_MIN && margen <= 99)) { $("dm-msg").textContent = "Revisa la meta y el margen (de 0 a 99 %)."; return; }
+    try { await api("/rest/v1/panel_ajustes", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: { clave: "panel", valor: Object.assign({}, E.ajustes, { meta: meta, margen: margen, margen_v: 2 }) } }); E.ajustes = Object.assign({}, E.ajustes, { meta: meta, margen: margen, margen_v: 2 }); $("d-meta").close(); AV.toast("Meta guardada"); pintar(); }
     catch (er) { if (er.status !== 401) $("dm-msg").textContent = faltaTabla(er) ? "Falta correr supabase/etapa5-panel.sql en Supabase." : AV.errorTxt(er); }
   }
 
@@ -137,7 +166,7 @@
     return periodoTop === "mes" ? [m + "-01", h] : periodoTop === "tres" ? [C.mesMas(m, -2) + "-01", h] : [h.slice(0, 4) + "-01-01", h];
   }
   function pintarTop(D) {
-    var L = $("top"), r = rangoTop(), T = C.top(D.pedidos, r[0], r[1], E.costos, 5); L.textContent = "";
+    var L = $("top"), r = rangoTop(), T = C.top(D.pedidos, r[0], r[1], AV.dash.costos() || E.costos, 5); L.textContent = "";
     if (!T.vendidos.length && !T.clientes.length) { vacio(L, "Aún no hay ventas en este período."); return; }
     var col = function (tit, lista, txt, sinTxt) {
       var c = el("div"); c.appendChild(el("h4", "dash-h", tit));
@@ -154,20 +183,65 @@
     var L = $("bajos"); L.textContent = "";
     if (E.faltaSql) { L.appendChild(el("p", "vacio", "Falta correr supabase/etapa5-panel.sql en Supabase.")); return; }
     if (E.errores.catalogo) { L.appendChild(el("p", "vacio", "No se pudo cargar el catálogo.")); return; }
-    var B = C.preciosBajos(E.catalogo, E.costos, E.ajustes.margen), sin = E.catalogo.filter(function (x) { return x.p > 0 && E.costos[x.n] == null; }).length;
-    if (!B.length) L.appendChild(el("p", "vacio", "Ningún producto con costo está por debajo de " + E.ajustes.margen + " % de margen."));
+    var R = revision(E.ajustes.margen), B, sin;
+    if (R) { B = R.bajos; sin = R.sinCosto.length; }
+    else { B = C.preciosBajos(E.catalogo, E.costos, E.ajustes.margen); sin = E.catalogo.filter(function (x) { return x.p > 0 && E.costos[x.n] == null; }).length; }
+    if (!B.length) L.appendChild(el("p", "vacio", (sin ? "Ningún producto con costo" : "Ningún producto") + " está por debajo de " + E.ajustes.margen + " % de margen."));
     B.slice(0, 8).forEach(function (x) {
-      var l = el("div", "li"), iz = el("div"); iz.appendChild(el("b", "", x.n)); iz.appendChild(el("div", "mu", "Precio " + C.money(x.p) + " · costo " + C.money(x.costo)));
-      var de = el("div", "dash-acc"); de.appendChild(el("span", "tag t-ve", x.margen + " %"));
-      var b = el("button", "btn o sm", "Editar precio"); b.type = "button"; b.setAttribute("aria-label", "Editar precio de " + x.n); b.onclick = function () { AV.mostrar("tienda"); }; de.appendChild(b);
+      var l = el("div", "li"), iz = el("div"); iz.appendChild(el("b", "", x.n + (x.oculto ? " (oculto)" : ""))); iz.appendChild(el("div", "mu", "Precio " + C.money(x.p) + " · costo " + C.money(x.costo) + (x.sugerido ? " · sugerido " + C.money(x.sugerido) : "")));
+      var de = el("div", "dash-acc"); de.appendChild(el("span", "tag t-ve", pct(x.margen) + " %"));
       l.appendChild(iz); l.appendChild(de); L.appendChild(l);
     });
     if (B.length > 8) L.appendChild(el("p", "mu", "Y " + (B.length - 8) + " más."));
-    if (sin) L.appendChild(el("p", "mu", plural(sin, "producto sin costo", "productos sin costo") + ": no se pueden revisar."));
+    if (sin) L.appendChild(el("p", "mu", plural(sin, "producto sin costo", "productos sin costo") + ": no se pueden revisar hasta que les anotes el costo."));
     var d = el("div", "dash-acc"); d.style.marginTop = "8px"; d.style.justifyContent = "flex-start";
+    if (B.length) { var aj = el("button", "btn sm", "Ajustar precios al " + E.ajustes.margen + " %"); aj.type = "button"; aj.onclick = abrirAjuste; d.appendChild(aj); }
     var c = el("button", "btn o sm", "Editar costos"); c.type = "button"; c.onclick = abrirCostos; d.appendChild(c);
     var k = el("button", "btn o sm", "Calcular un precio"); k.type = "button"; k.onclick = function () { AV.costeo.abrir(); }; d.appendChild(k);
     var m = el("button", "btn o sm", "Cambiar margen mínimo"); m.type = "button"; m.onclick = abrirMeta; d.appendChild(m); L.appendChild(d);
+  }
+
+  /* ---------- ajustar precios al margen mínimo ---------- */
+  var AJ = { R: null, marca: {} };
+  function abrirAjuste() {
+    $("daj-margen").value = E.ajustes.margen; $("daj-msg").textContent = ""; AJ.marca = {};
+    pintarAjuste(); var D = $("d-ajpre"); D.returnValue = ""; D.showModal();
+  }
+  function pintarAjuste() {
+    var m = Math.round(+$("daj-margen").value), L = $("daj-lista"); L.textContent = "";
+    if (!(m >= MARGEN_MIN && m < 100)) { L.appendChild(el("p", "vacio", "Escribe un margen de 0 a 99 %.")); $("daj-ok").disabled = true; return; }
+    var R = revision(m); AJ.R = R; AJ.m = m;
+    if (!R) { L.appendChild(el("p", "vacio", "Todavía se están cargando los productos. Cierra y vuelve a intentar en un momento.")); $("daj-ok").disabled = true; return; }
+    $("daj-info").textContent = R.bajos.length ? plural(R.bajos.length, "precio queda", "precios quedan") + " por debajo del " + m + " %. Se sugiere el precio más bajo que llega al margen, redondeado a ₡50." : "Todos los productos con costo tienen al menos " + m + " % de margen.";
+    R.bajos.forEach(function (x, i) {
+      var k = x.tipo + x.id, f = el("label", "li daj-f"), ck = el("input"), iz = el("div");
+      ck.type = "checkbox"; ck.checked = AJ.marca[k] !== false; ck.onchange = function () { AJ.marca[k] = ck.checked; cuenta(); };
+      iz.appendChild(el("b", "", x.n + (x.oculto ? " (oculto)" : "")));
+      iz.appendChild(el("div", "mu", (x.tipo === "combo" ? "Precio en combo " : x.tipo === "variante" ? "Tamaño " : "Precio ") + C.money(x.p) + " · costo " + C.money(x.costo) + " · margen " + pct(x.margen) + " %"));
+      var de = el("div", "dash-acc"); de.appendChild(el("b", "", "→ " + C.money(x.sugerido)));
+      f.appendChild(ck); f.appendChild(iz); f.appendChild(de); L.appendChild(f);
+    });
+    if (R.sinCosto.length) {
+      var s = el("div", "aviso"); s.style.marginTop = "10px";
+      s.appendChild(el("p", "", plural(R.sinCosto.length, "producto no tiene costo anotado", "productos no tienen costo anotado") + " y no se pueden revisar: " + R.sinCosto.slice(0, 6).join(", ") + (R.sinCosto.length > 6 ? " y " + (R.sinCosto.length - 6) + " más." : ".")));
+      var b = el("button", "btn o sm", "Anotar costos"); b.type = "button"; b.onclick = function () { $("d-ajpre").close(); abrirCostos(); $("dco-solo").checked = true; pintarCostos(); };
+      s.appendChild(b); L.appendChild(s);
+    }
+    cuenta();
+  }
+  function cuenta() { var n = AJ.R ? AJ.R.bajos.filter(function (x) { return AJ.marca[x.tipo + x.id] !== false; }).length : 0; $("daj-ok").disabled = !n; $("daj-ok").textContent = n ? "Subir " + plural(n, "precio", "precios") : "Nada que subir"; }
+  async function aplicarAjuste() {
+    var M = $("daj-msg"), B = $("daj-ok"), lst = AJ.R.bajos.filter(function (x) { return AJ.marca[x.tipo + x.id] !== false; }), hechos = 0;
+    M.textContent = ""; B.disabled = true;
+    try {
+      for (var i = 0; i < lst.length; i++) {
+        var x = lst[i], ruta = x.tipo === "variante" ? "variantes" : "productos", cuerpo = x.tipo === "combo" ? { precio_combo: x.sugerido } : { precio: x.sugerido };
+        await api("/rest/v1/" + ruta + "?id=eq." + x.id, { method: "PATCH", body: cuerpo, prefer: "return=minimal" }); hechos++;
+      }
+      if (AJ.m !== E.ajustes.margen) { var v = Object.assign({}, E.ajustes, { margen: AJ.m, margen_v: 2 }); await api("/rest/v1/panel_ajustes", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: { clave: "panel", valor: v } }); E.ajustes = v; }
+      $("d-ajpre").close(); AV.toast(plural(hechos, "precio subido", "precios subidos") + " al " + AJ.m + " % de margen");
+      await cargar(); pintar();
+    } catch (er) { if (er.status !== 401) M.textContent = (hechos ? "Se subieron " + hechos + " de " + lst.length + ". " : "") + AV.errorTxt(er); B.disabled = false; }
   }
 
   /* ---------- costos ---------- */
@@ -178,8 +252,8 @@
   function norm(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
   function pintarCostos() {
     var L = $("dco-lista"), q = norm($("dco-buscar").value.trim()), solo = $("dco-solo").checked; L.textContent = "";
-    var lst = E.catalogo.filter(function (x) { return (!q || norm(x.n).indexOf(q) >= 0) && (!solo || E.costos[x.n] == null); });
-    $("dco-info").textContent = plural(E.catalogo.filter(function (x) { return E.costos[x.n] == null; }).length, "producto sin costo", "productos sin costo");
+    var todos = listaTienda(), lst = todos.filter(function (x) { return (!q || norm(x.n).indexOf(q) >= 0) && (!solo || E.costos[x.n] == null); });
+    $("dco-info").textContent = plural(todos.filter(function (x) { return E.costos[x.n] == null; }).length, "producto sin costo", "productos sin costo");
     if (!lst.length) { L.appendChild(el("p", "vacio", "Ningún producto coincide.")); return; }
     lst.forEach(function (x) {
       var f = el("div", "li"), iz = el("div"), inp = el("input"), mg = el("div", "mu"); iz.appendChild(el("b", "", x.n));
@@ -203,6 +277,8 @@
 
   /* ---------- arranque ---------- */
   $("f-meta").addEventListener("submit", guardarMeta);
+  $("daj-margen").oninput = function () { AJ.marca = {}; pintarAjuste(); };
+  $("daj-ok").onclick = aplicarAjuste;
   $("dco-buscar").oninput = pintarCostos; $("dco-solo").onchange = pintarCostos;
   $("d-costos").addEventListener("close", function () { AV.repintar(); });
   [].forEach.call(document.querySelectorAll("#top-rango button"), function (b) { b.onclick = function () { periodoTop = b.dataset.r; [].forEach.call(b.parentNode.children, function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); pintarTop(AV.datos()); }; });
@@ -211,7 +287,8 @@
   $("dmas-venta").onclick = function () { $("d-mas").close(); $("b-venta").click(); };
   $("dmas-gasto").onclick = function () { $("d-mas").close(); $("b-gasto").click(); };
 
-  AV.dash = { cargar: cargar, pintar: pintar, costos: function () { return E.faltaSql || !E.cargado ? null : E.costos; }, fechaEntrega: fechaEntrega, faltaSql: function () { return E.faltaSql; }, 
+  AV.dash = { cargar: cargar, pintar: pintar, costos: function () { if (E.faltaSql || !E.cargado) return null; var T = AV.tienda && AV.tienda.datos(); if (!T || !T.prods || !T.prods.length) return E.costos;
+    var x = C.extrasCombo(T, E.costos), m = Object.assign({}, E.costos); if (x.figura != null) m["__extra:figura"] = x.figura; if (x.pieza != null) m["__extra:pieza"] = x.pieza; return m; }, fechaEntrega: fechaEntrega, faltaSql: function () { return E.faltaSql; }, 
     catalogo: function () { return E.catalogo; }, costosMapa: function () { return E.costos; }, fijos: function () { return AV.conta.fijos(); }, ajustes: function () { return E.ajustes; },
     guardarCosto: async function (n, v) { await api("/rest/v1/costos", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: { clave: n, costo: v, actualizado: new Date().toISOString() } }); E.costos[n] = v; },
     guardarAjustes: async function (c) { var v = Object.assign({}, E.ajustes, c); await api("/rest/v1/panel_ajustes", { method: "POST", prefer: "resolution=merge-duplicates,return=minimal", body: { clave: "panel", valor: v } }); E.ajustes = v; } };

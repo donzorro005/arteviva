@@ -109,6 +109,7 @@ svg.mapa text{font:600 9px Jost,sans-serif;fill:#efe9db;pointer-events:none;pain
 .ped .tot{margin-left:auto;font:700 1.25rem "Cormorant Garamond",Georgia,serif}
 .ped ul{margin:4px 0;padding-left:1.1rem;color:var(--mu);font-size:.9rem}
 .ped .acc{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.de-f{display:grid;grid-template-columns:64px minmax(0,1fr) 92px auto;gap:6px;align-items:center;margin:6px 0}.de-f input{margin:0;min-width:0}.de-f .mu{grid-column:2/4;font-size:.8rem;margin-top:-4px}
 .tabla{width:100%;border-collapse:collapse;font-size:.88rem}
 .tabla th,.tabla td{padding:7px 6px;border-bottom:1px solid var(--ln);text-align:left;white-space:nowrap}
 .tabla th{color:var(--mu);font-weight:500;font-size:.72rem;text-transform:uppercase;letter-spacing:.05em}
@@ -353,6 +354,15 @@ dialog{overflow-y:auto}
 <div class="botones"><button class="btn o" value="no" formnovalidate>Volver</button><button class="btn gr" value="si">Marcar completado</button></div>
 </form></dialog>
 
+<dialog id="d-editped"><form method="dialog" id="f-editped" novalidate>
+<h2 id="de-tit">Editar pedido</h2><p class="mu" style="margin:0">Cambia cantidades, agrega o quita productos. El total se ajusta solo; también puedes escribirlo.</p>
+<div id="de-items"></div>
+<label for="de-agregar">Agregar producto de la tienda</label><select id="de-agregar"><option value="">Elige un producto…</option></select>
+<button type="button" class="btn o sm" id="de-otro" style="margin-top:6px">+ Otro producto (escrito a mano)</button>
+<div class="fila" style="margin-top:10px"><div><label for="de-total">Total del pedido (₡)</label><input id="de-total" type="number" inputmode="numeric" min="0" step="1"></div><div><p class="mu" id="de-calc" style="margin:26px 0 0"></p></div></div>
+<p class="msg" id="de-msg" role="alert"></p>
+<div class="botones"><button class="btn o" value="no" formnovalidate>Volver</button><button class="btn" value="si" id="de-ok">Guardar cambios</button></div>
+</form></dialog>
 <dialog id="d-venta"><form method="dialog" id="f-venta">
 <h2 id="dv-tit">Agregar venta</h2><p class="mu" style="margin:0">Para ventas que no pasaron por la página.</p>
 <div class="fila"><div><label for="dv-fecha">Fecha</label><input id="dv-fecha" type="date" required></div><div><label for="dv-monto">Monto (₡)</label><input id="dv-monto" type="number" inputmode="numeric" min="1" step="1" required></div></div>

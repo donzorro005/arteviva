@@ -946,14 +946,28 @@ setQty(k,(cart[k]||0)+1);cierraCombo();var B=document.getElementById("cartbar");
 document.getElementById("cb-no").addEventListener("click",cierraCombo);
 setTimeout(function(){if(window.SUPA&&SUPA.url&&SUPA.key&&window.fetch)fetch(SUPA.url+"/rest/v1/ajustes?clave=eq.combo&select=valor",{headers:hdr()}).then(function(r){return r.ok?r.json():null}).then(function(f){if(!f)return;var v=f[0]&&f[0].valor;COMBO=leeCombo(v);var on=COMBO.on;try{localStorage.setItem("av-combo",JSON.stringify({on:on,suma:COMBO.suma,suma_pieza:COMBO.sumaPieza}))}catch(e){}
 if(!on)Object.keys(cart).forEach(function(k){if(k.charAt(0)==="k")delete cart[k]});if(TIENDA_LISTA){pintaCombos();drawCart()}}).catch(function(){})},0);
-/* PEDIDOS AL PANEL: al tocar "Comprar por WhatsApp" el pedido se guarda como pendiente. Si falla, WhatsApp abre igual. */
-var ultimoPedido={k:"",t:0};
-function guardarPedido(){if(!SUPA.url||!SUPA.key)return;var ids=Object.keys(cart);if(!ids.length)return;var K=cuenta(),F=readForm();
+/* PEDIDOS AL PANEL: al tocar "Comprar por WhatsApp" primero se guarda el pedido (espera hasta 4 s) y después se abre WhatsApp
+   con el número del pedido en el mensaje. Antes se mandaba mientras se abría WhatsApp y en algunos celulares el envío se cortaba.
+   Si el guardado falla de forma segura (sin internet o error del servidor), queda en cola y se reintenta en la próxima visita. */
+var ultimoPedido={k:"",t:0,id:null};
+function enviarPedido(body){return fetch(SUPA.url+"/rest/v1/rpc/crear_pedido",{method:"POST",keepalive:true,headers:hdr({"Content-Type":"application/json"}),body:body}).then(function(r){if(!r.ok)throw Object.assign(new Error("http"),{status:r.status});return r.json()})}
+function colaPedidos(){try{return JSON.parse(localStorage.getItem("av-ped-cola")||"[]")}catch(e){return[]}}
+function guardaCola(l){try{if(l.length)localStorage.setItem("av-ped-cola",JSON.stringify(l.slice(-5)));else localStorage.removeItem("av-ped-cola")}catch(e){}}
+function reintentarCola(){var l=colaPedidos();if(!l.length||!SUPA.url||!SUPA.key)return;guardaCola([]);l.forEach(function(b){enviarPedido(b).catch(function(e){if(e.status!==400)guardaCola(colaPedidos().concat([b]))})})}
+setTimeout(reintentarCola,3000);
+function guardarPedido(){if(!SUPA.url||!SUPA.key)return Promise.resolve(null);var ids=Object.keys(cart);if(!ids.length)return Promise.resolve(null);var K=cuenta(),F=readForm();
 var it=ids.map(function(id){var p=find(id);return{n:p.n,q:cart[id],p:p.p==null?0:p.p,t:K.l[id].t}});
 var p={nombre:F.nombre,telefono:F.tel,provincia:F.prov,entrega:entregaTxt(F),direccion:F.dir,pago:F.pago,notas:F.nota,items:it,subtotal:K.o,descuento:K.desc,total:K.t,prueba:DEMO};
-var k=JSON.stringify(p),ah=Date.now();if(k===ultimoPedido.k&&ah-ultimoPedido.t<60000)return;ultimoPedido={k:k,t:ah};
-try{fetch(SUPA.url+"/rest/v1/rpc/crear_pedido",{method:"POST",keepalive:true,headers:hdr({"Content-Type":"application/json"}),body:JSON.stringify({p:p})}).catch(function(){})}catch(e){}}
-document.getElementById("wa").addEventListener("click",function(){if(this.getAttribute("aria-disabled")==="false"){guardarPedido();registrarVisita("whatsapp")}})
+var k=JSON.stringify(p),ah=Date.now();if(k===ultimoPedido.k&&ah-ultimoPedido.t<60000)return Promise.resolve(ultimoPedido.id);ultimoPedido={k:k,t:ah,id:null};
+var body=JSON.stringify({p:p}),listo=false;
+var envio=enviarPedido(body).then(function(id){listo=true;if(typeof id==="number")ultimoPedido.id=id;return typeof id==="number"?id:null},function(e){listo=true;if(e.status!==400)guardaCola(colaPedidos().concat([body]));return null});
+return Promise.race([envio,new Promise(function(res){setTimeout(function(){res(null)},4000)})])}
+/* Mensaje de WhatsApp con el número del pedido, para encontrarlo en el panel. */
+function conNumero(url,id){if(!id)return url;var m=/\?text=(.*)$/.exec(url);if(!m)return url;var tx=decodeURIComponent(m[1]).replace("quiero hacer este pedido:","quiero hacer este pedido (#"+id+"):");return url.slice(0,m.index)+"?text="+encodeURIComponent(tx)}
+document.getElementById("wa").addEventListener("click",function(e){if(this.getAttribute("aria-disabled")!=="false")return;var url=this.href;if(!url)return;e.preventDefault();registrarVisita("whatsapp");
+var A=this,w=null;try{w=window.open("","_blank")}catch(er){}A.setAttribute("aria-busy","true");var txt=A.innerHTML;A.textContent="Guardando tu pedido…";
+var abre=function(id){A.removeAttribute("aria-busy");A.innerHTML=txt;var u=conNumero(url,id);if(w&&!w.closed){try{w.opener=null;w.location.href=u;return}catch(er){}}location.href=u};
+guardarPedido().then(abre,function(){abre(null)})})
 /* VISITAS: contadores por día, origen (?de=ig, fb, qr u otros) y evento. Sin cookies ni datos personales. La vista ?demo no cuenta. */
 function origenVisita(){var o=null;try{o=sessionStorage.getItem("av-origen")}catch(e){}
 if(!o){var m=/[?&](?:de|o)=([a-z]+)/i.exec(location.search),d=m?m[1].toLowerCase():"";if(d==="whatsapp")d="wa";if(d==="gmaps"||d==="googlemaps"||d==="google")d="maps";if(d!=="ig"&&d!=="fb"&&d!=="wa"&&d!=="maps"&&d!=="qr")d=origenAuto();o=d;try{sessionStorage.setItem("av-origen",o)}catch(e){}}return o}
