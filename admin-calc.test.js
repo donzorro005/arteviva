@@ -86,7 +86,7 @@ test("resumenVisitasMes cruza con ventas y calcula el % que compró", () => {
   const ped = [P({ total: 1000, fecha: "2026-10-05" }), P({ total: 500, fecha: "2026-10-06", origen: "manual" }), P({ total: 9, fecha: "2026-10-06", prueba: true }), P({ total: 7, fecha: "2026-10-06", estado: "pendiente" })];
   const r = C.resumenVisitasMes(VIS, ped, "2026-10");
   assert.deepEqual([r.visitas, r.tienda, r.whatsapp, r.ventas], [17, 5, 3, 1]); // solo ventas de la tienda web (la manual no vino de una visita)
-  assert.deepEqual(r.porOrigen, { ig: 10, fb: 4, wa: 0, qr: 2, otros: 1 });
+  assert.deepEqual(r.porOrigen, { ig: 10, fb: 4, wa: 0, maps: 0, qr: 2, otros: 1 });
   assert.equal(r.conversion, 5.9); // 1 / 17
 });
 
@@ -286,4 +286,49 @@ test("presupuestoHogar sin ganancia no reinvierte y una pérdida baja lo disponi
 test("presupuestoHogar limita el porcentaje y no da NaN", () => {
   const r = C.presupuestoHogar({ ganancia: 1000, reinversion: 150 });
   assert.deepEqual([r.pct, r.reinversion, r.salario, r.casa, r.ahorro], [100, 1000, 0, 0, 0]);
+});
+
+test("precioMinimo deja al menos el margen y redondea a 50", () => {
+  assert.equal(C.precioMinimo(300, 30), 450);       // 300 / 0.7 = 428,6 → 450
+  assert.equal(C.precioMinimo(700, 30), 1000);      // 1000 exacto
+  assert.equal(C.precioMinimo(100, 100), null);
+});
+
+test("revisarPrecios encuentra productos, tamaños y combos bajo el margen", () => {
+  const D = {
+    grupos: [{ id: 1, nombre: "Navidad", prefijo: "Figura: " }, { id: 2, nombre: "Pinceles sueltos", prefijo: "Pincel: " }, { id: 3, nombre: "Colores", prefijo: "Pintura: ", con_tamanos: true }, { id: 4, nombre: "Macetas", prefijo: "" }],
+    prods: [{ id: 1, grupo_id: 1, nombre: "Duende", precio: 850 }, { id: 2, grupo_id: 2, nombre: "Pincel Fino", precio: 600 }, { id: 3, grupo_id: 2, nombre: "Cuadrado", precio: 800 },
+            { id: 4, grupo_id: 3, nombre: "Rojo", precio: null }, { id: 5, grupo_id: 4, nombre: "Tronco", precio: 2000, oculto: true }, { id: 6, grupo_id: 1, nombre: "Árbol", precio: 1000 }],
+    vars: [{ id: 1, producto_id: 4, nombre: "5 ml", precio: 400 }, { id: 2, producto_id: 4, nombre: "120 ml", precio: 1900 }]
+  };
+  const costos = { "Figura: Duende": 700, "Pincel: Pincel Fino": 200, "Pincel: Cuadrado": 300, "Pintura: Rojo – 5 ml": 150, "Pintura: Rojo – 120 ml": 800, "Tronco": 900 };
+  const r = C.revisarPrecios(D, costos, 30, { on: true, suma: 1350, suma_pieza: 2500 });
+  const por = Object.fromEntries(r.bajos.map(x => [x.n, x]));
+  assert.equal(por["Figura: Duende"].sugerido, 1000);                 // 700 / 0,7 = 1000 exacto
+  assert.ok(!por["Pincel: Pincel Fino"]);                              // 66 % de margen
+  assert.equal(por["Combo: Figura: Duende"], undefined);              // costo 700+200+3*150 = 1350, combo 2200 → 38,6 %
+  const r2 = C.revisarPrecios(D, Object.assign({}, costos, { "Figura: Duende": 1000 }), 30, { on: true, suma: 1350 });
+  const c2 = r2.bajos.find(x => x.n === "Combo: Figura: Duende");
+  assert.equal(c2.costo, 1650); assert.equal(c2.p, 2200); assert.equal(c2.sugerido, 2400); // 1650 / 0,7 = 2357 → 2400
+  assert.ok(r.sinCosto.includes("Figura: Árbol"));
+  assert.equal(por["Combo: Tronco"], undefined);                       // 900+200+300+5*150=2150, combo 4500 → 52 %
+});
+
+test("gananciaReal cuenta el costo de un combo vendido", () => {
+  const ped = [P({ total: 2200, items: [{ n: "Combo: Figura: Duende · Pincel fino · Pinturas: Rojo, Azul, Rojo", q: 1, p: 2200, t: 2200 }] })];
+  const g = C.gananciaReal(ped, [], "2026-10", { "Figura: Duende": 700, "__extra:figura": 650 }, null, 0);
+  assert.equal(g.costoVendido, 1350); assert.equal(g.sinCosto.length, 0);
+  const g2 = C.gananciaReal(ped, [], "2026-10", { "Figura: Duende": 700 }, null, 0);
+  assert.deepEqual(g2.sinCosto, ["Combo: Figura: Duende"]);
+});
+
+test("visitasPor cuenta Google Maps aparte", () => {
+  const s = C.visitasPor([V("2026-12-04","maps","visita",3)], "dia", "2026-12-04", 1);
+  assert.deepEqual([s[0].maps, s[0].total], [3, 3]);
+});
+
+test("gananciaReal: una pose sin costo propio usa el costo del producto", () => {
+  const ped = [P({ total: 1700, items: [{ n: "Figura: Duende – Pose 2", q: 2, p: 850, t: 1700 }, { n: "Combo: Figura: Duende – Pose 1 · Pincel fino · Pinturas: Rojo, Azul, Rojo", q: 1, p: 2200, t: 2200 }] })];
+  const g = C.gananciaReal(ped, [], "2026-10", { "Figura: Duende": 300, "__extra:figura": 650 }, null, 0);
+  assert.equal(g.costoVendido, 300 * 2 + 300 + 650); assert.equal(g.sinCosto.length, 0);
 });
