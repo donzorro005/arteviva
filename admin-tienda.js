@@ -331,9 +331,45 @@
     r.appendChild(n); r.appendChild(p); r.appendChild(l); r.appendChild(x);
     $("dp-tams").appendChild(r);
   }
+  /* Poses: opciones a elegir con foto (variantes sin precio en un grupo que no es de tamaños). */
+  function filaPose(v) {
+    var r = el("div", "pose"); if (v && v.id) r.dataset.id = v.id; r._foto = v && v.foto_url || null; r._blob = null;
+    var pz = el("button", "pz"); pz.type = "button"; pz.setAttribute("aria-label", "Elegir foto de la pose");
+    var inp = el("input"); inp.type = "file"; inp.accept = "image/*"; inp.hidden = true;
+    var ver = function (url) { pz.textContent = ""; if (url) { var i = el("img"); i.src = url; i.alt = ""; pz.appendChild(i); } else pz.textContent = "Subir foto"; };
+    ver(r._foto); pz.onclick = function () { inp.click(); };
+    inp.onchange = async function () { var fl = inp.files && inp.files[0]; if (!fl) return; $("dp-msg").textContent = "";
+      try { var b = await reducir(fl); r._blob = b; ver(URL.createObjectURL(b)); } catch (er) { $("dp-msg").textContent = er.amigable || "No se pudo leer esa foto."; } inp.value = ""; };
+    var col = el("div", "pz-n"), n = el("input"); n.type = "text"; n.maxLength = 40; n.placeholder = "Nombre (ej. Pose 1, Sentado)"; n.setAttribute("aria-label", "Nombre de la pose"); n.value = v ? v.nombre : ""; n.className = "p-nom";
+    col.appendChild(n);
+    var l = el("label", "sw"), a = el("input"); a.type = "checkbox"; a.checked = !!(v && v.agotado); a.className = "p-ago"; l.appendChild(a); l.appendChild(document.createTextNode("Agotada"));
+    var x = el("button", "ico", "✕"); x.type = "button"; x.title = "Quitar pose"; x.setAttribute("aria-label", "Quitar pose"); x.onclick = function () { r.remove(); };
+    r.appendChild(pz); r.appendChild(inp); r.appendChild(col); r.appendChild(l); r.appendChild(x);
+    $("dp-poses").appendChild(r);
+  }
+  async function guardarPoses(prodId, poses) {
+    for (var i = 0; i < poses.length; i++) { var p = poses[i]; if (p.fila._blob) { p.fila._foto = await subirBlob(p.fila._blob); p.fila._blob = null; } p.foto = p.fila._foto; }
+    var viejos = hijos(D.vars, "producto_id", prodId), op = [];
+    viejos.forEach(function (v) {
+      var n = poses.filter(function (t) { return t.id === v.id; })[0];
+      if (!n) op.push(api("/rest/v1/variantes?id=eq." + v.id, { method: "DELETE", prefer: "return=minimal" }).then(function () { D.vars = D.vars.filter(function (x) { return x.id !== v.id; }); }));
+      else if (n.nombre !== v.nombre || n.agotado !== !!v.agotado || n.orden !== v.orden || n.foto !== (v.foto_url || null) || v.precio != null) {
+        var c = { nombre: n.nombre, precio: null, agotado: n.agotado, orden: n.orden, foto_url: n.foto };
+        op.push(api("/rest/v1/variantes?id=eq." + v.id, { method: "PATCH", body: c, prefer: "return=minimal" }).then(function () { Object.assign(v, c); }));
+      }
+    });
+    poses.filter(function (t) { return !t.id; }).forEach(function (t) {
+      var c = { producto_id: prodId, nombre: t.nombre, precio: null, agotado: t.agotado, orden: t.orden, foto_url: t.foto };
+      op.push(api("/rest/v1/variantes", { method: "POST", body: c, prefer: "return=representation" }).then(function (r) {
+        var fila = r && r[0]; if (!fila || !fila.id) throw new Error("sin id"); t.fila.dataset.id = fila.id; t.id = fila.id; D.vars.push(fila);
+      }));
+    });
+    var res = await Promise.all(op.map(function (p) { return p.then(function () { return null; }, function (e) { return e; }); }));
+    var mal = res.filter(Boolean)[0]; if (mal) throw mal;
+  }
   function ajustaGrupo() {
     var g = grupoActual(), t = !!(g && g.con_tamanos);
-    $("dp-colorbox").hidden = !t; $("dp-tambox").hidden = !t;
+    $("dp-colorbox").hidden = !t; $("dp-tambox").hidden = !t; $("dp-posebox").hidden = !g || t;
     $("dp-medbox").hidden = !esFiguras(g);
     $("dp-pcbox").hidden = !esSuelta(g); placeholderCombo();
   }
@@ -358,13 +394,15 @@
     $("dp-medida").value = p && p.medida || "";
     $("dp-pcombo").value = p && p.precio_combo != null ? p.precio_combo : "";
     $("dp-color").value = p && colorOk(p.color) || ""; $("dp-colorp").value = colorOk(p && p.color) || "#999999"; ligaColor("dp-colorp", "dp-color", "dp-colorx");
-    $("dp-foto").value = ""; $("dp-tams").textContent = "";
-    if (p) hijos(D.vars, "producto_id", p.id).forEach(filaTam);
+    $("dp-foto").value = ""; $("dp-tams").textContent = ""; $("dp-poses").textContent = "";
+    var gp = p && D.grupos.filter(function (g) { return g.id === p.grupo_id; })[0];
+    if (p) hijos(D.vars, "producto_id", p.id).forEach(gp && !gp.con_tamanos ? filaPose : filaTam);
     ajustaGrupo(); fotoPrev();
     $("dp-borrar").hidden = !p; $("d-producto").returnValue = ""; $("d-producto").showModal();
   }
   $("dp-grupo").onchange = function () { ajustaGrupo(); if (!$("dp-tams").children.length && grupoActual() && grupoActual().con_tamanos) filaTam(null); };
   $("dp-addtam").onclick = function () { filaTam(null); };
+  $("dp-addpose").onclick = function () { filaPose(null); var n = $("dp-poses").lastChild; if (n) n.querySelector(".p-nom").focus(); };
   $("dp-precio").addEventListener("input", function () { if (!$("dp-pcbox").hidden) placeholderCombo(); });
   $("dp-elegir").onclick = function () { $("dp-foto").click(); };
   $("dp-quitar").onclick = function () { if (pe.urlPrev) URL.revokeObjectURL(pe.urlPrev); pe.blob = null; pe.urlPrev = ""; pe.quitar = true; $("dp-foto").value = ""; fotoPrev(); };
@@ -398,6 +436,17 @@
         tams.push({ fila: rows[i], id: rows[i].dataset.id ? +rows[i].dataset.id : null, nombre: tn, precio: tp.v, agotado: rows[i].querySelector(".t-ago").checked, orden: i });
       }
     } else color = pe.prod ? pe.prod.color : null;
+    var poses = [];
+    if (!g.con_tamanos) {
+      var pr2 = [].slice.call($("dp-poses").children);
+      for (var j = 0; j < pr2.length; j++) {
+        var pn = pr2[j].querySelector(".p-nom").value.trim();
+        if (!pn) return { error: "Cada pose necesita un nombre (ej. Pose 1)." };
+        if (pn.length > 40) return { error: "El nombre de la pose «" + pn.slice(0, 20) + "…» es muy largo (máximo 40 letras)." };
+        if (poses.some(function (x) { return x.nombre.toLowerCase() === pn.toLowerCase(); })) return { error: "Hay dos poses que se llaman «" + pn + "». Ponles nombres distintos." };
+        poses.push({ fila: pr2[j], id: pr2[j].dataset.id ? +pr2[j].dataset.id : null, nombre: pn, agotado: pr2[j].querySelector(".p-ago").checked, orden: j });
+      }
+    }
     var medida = pe.prod ? pe.prod.medida || null : null;
     if (esFiguras(g)) {
       medida = $("dp-medida").value.replace(/\s*cm\.?\s*$/i, "").replace(/\s+/g, " ").trim() || null;
@@ -406,7 +455,7 @@
     }
     var pcombo = pe.prod ? (pe.prod.precio_combo != null ? pe.prod.precio_combo : null) : null;
     if (esSuelta(g)) { var pcx = leePrecio($("dp-pcombo").value, false); if (pcx.error) return { error: "Precio en combo: " + pcx.error.charAt(0).toLowerCase() + pcx.error.slice(1) }; pcombo = pcx.v; }
-    return { nombre: nombre, grupo: g, precio: pr.v, color: color, medida: medida, pcombo: pcombo, tams: tams };
+    return { nombre: nombre, grupo: g, precio: pr.v, color: color, medida: medida, pcombo: pcombo, tams: tams, poses: poses };
   }
   async function guardarProducto() {
     var d = leerProducto(), M = $("dp-msg"), B = $("dp-ok"); M.textContent = "";
@@ -424,6 +473,7 @@
       if (pe.prod) { id = pe.prod.id; await api("/rest/v1/productos?id=eq." + id, { method: "PATCH", body: cuerpo, prefer: "return=minimal" }); pe.prod = Object.assign({}, pe.prod, cuerpo); }
       else { var r = await api("/rest/v1/productos", { method: "POST", body: cuerpo, prefer: "return=representation" }); pe.prod = r && r[0]; id = pe.prod && pe.prod.id; if (!id) throw new Error("sin id"); }
       if (d.grupo.con_tamanos) await guardarTamanos(id, d.tams);
+      else { try { await guardarPoses(id, d.poses); } catch (er) { if (er.foto) { $("dp-msg").textContent = "No se pudo subir la foto de una pose. Inténtalo de nuevo."; enviando(B, false); return; } throw er; } }
       soloAbierto("g" + d.grupo.id); soloAbierto("c" + d.grupo.categoria_id);
       var nuevo = !D.prods.some(function (x) { return x.id === id; });
       $("d-producto").close(); toast(nuevo ? "Producto creado" : "Producto actualizado"); await cargar();

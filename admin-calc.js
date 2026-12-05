@@ -76,7 +76,7 @@
   }
 
   /* ---------- visitas (etapa 3) ---------- */
-  var ORIGENES = ["ig", "fb", "wa", "qr", "otros"];
+  var ORIGENES = ["ig", "fb", "wa", "maps", "qr", "otros"];
   function diaMas(dia, d) { var t = new Date(dia + "T12:00:00Z"); t.setUTCDate(t.getUTCDate() + d); return t.toISOString().slice(0, 10); }
   function lunesDe(dia) { var t = new Date(dia + "T12:00:00Z"), w = (t.getUTCDay() + 6) % 7; return diaMas(dia, -w); }
   function clavePor(dia, modo) { return modo === "mes" ? String(dia).slice(0, 7) : modo === "semana" ? lunesDe(String(dia).slice(0, 10)) : String(dia).slice(0, 10); }
@@ -85,7 +85,7 @@
     var claves = [], ult = clavePor(hasta, modo), i;
     for (i = n - 1; i >= 0; i--) claves.push(modo === "mes" ? mesMas(ult, -i) : diaMas(ult, -i * (modo === "semana" ? 7 : 1)));
     var por = {};
-    claves.forEach(function (k) { por[k] = { clave: k, ig: 0, fb: 0, wa: 0, qr: 0, otros: 0, total: 0 }; });
+    claves.forEach(function (k) { por[k] = { clave: k, ig: 0, fb: 0, wa: 0, maps: 0, qr: 0, otros: 0, total: 0 }; });
     visitas.forEach(function (v) {
       if (v.evento !== "visita" || ORIGENES.indexOf(v.origen) < 0) return;
       var f = por[clavePor(v.dia, modo)]; if (!f) return;
@@ -95,7 +95,7 @@
   }
   // Mes: visitas, aperturas de tienda, toques de WhatsApp, ventas de la tienda web y % de visitas que compraron (null si no hubo visitas).
   function resumenVisitasMes(visitas, pedidos, mes) {
-    var r = { visitas: 0, tienda: 0, whatsapp: 0, ventas: 0, conversion: null, porOrigen: { ig: 0, fb: 0, wa: 0, qr: 0, otros: 0 } };
+    var r = { visitas: 0, tienda: 0, whatsapp: 0, ventas: 0, conversion: null, porOrigen: { ig: 0, fb: 0, wa: 0, maps: 0, qr: 0, otros: 0 } };
     visitas.forEach(function (v) {
       if (mesDe(v.dia) !== mes) return;
       if (v.evento === "visita") { r.visitas += v.n || 0; if (r.porOrigen[v.origen] != null) r.porOrigen[v.origen] += v.n || 0; }
@@ -127,8 +127,14 @@
       r.ventas += montoVenta(p);
       if (!p.items || !p.items.length) { r.sinDetalle++; return; }
       p.items.forEach(function (i) {
-        var b = nombreBase(i.n);
-        if (costos[b] != null) r.costoVendido += costos[b] * (i.q || 1); else faltan[b] = true;
+        var b = nombreBase(i.n), c = costos[b];
+        // pose («Figura: X – Pose 2») sin costo propio: usa el costo del producto
+        if (c == null && !/^Combo: /.test(b) && b.indexOf(" – ") > 0 && costos[b.split(" – ")[0]] != null) { b = b.split(" – ")[0]; c = costos[b]; }
+        // combo: costo de la pieza + lo que agrega el combo (pinceles y tarritos), que el panel deja en «__extra:figura» / «__extra:pieza»
+        if (c == null && /^Combo: /.test(b)) { var pz = b.slice(7).split(" · ")[0], ex = costos["__extra:" + (/pincel cuadrado/i.test(b) ? "pieza" : "figura")];
+          var cpz = costos[pz] != null ? costos[pz] : costos[pz.split(" – ")[0]];
+          if (cpz != null && ex != null) c = cpz + ex; else b = "Combo: " + pz; }
+        if (c != null) r.costoVendido += c * (i.q || 1); else faltan[b] = true;
       });
     });
     var enCosto = {}; (categorias || []).forEach(function (c) { enCosto[c.nombre] = c.en_costo; });
@@ -288,7 +294,67 @@
     return { ganancia: ganancia, pct: pct, reinversion: reinversion, aporte: aporte, salario: salario, disponible: disponible, casa: casa, negocio: negocio, fijos: fijos, ahorro: disponible - fijos };
   }
 
-  return { presupuestoHogar: presupuestoHogar, nombreBase: nombreBase, variacion: variacion, porCobrar: porCobrar, gananciaReal: gananciaReal, totalFijos: totalFijos, costeo: costeo, periodoDeFecha: periodoDeFecha, periodosEntre: periodosEntre, porPagar: porPagar, planilla: planilla, provisionAguinaldo: provisionAguinaldo, aguinaldoExcedente: aguinaldoExcedente, cargasDelMes: cargasDelMes, gastoCcss: gastoCcss, comprasVsCargado: comprasVsCargado, resumenIva: resumenIva, metaProgreso: metaProgreso, preciosBajos: preciosBajos, porDespachar: porDespachar, embudo: embudo, top: top, diaMas: diaMas,
+  /* ---------- revisión de precios contra un margen mínimo ---------- */
+  // Precio más bajo (redondeado hacia arriba a «paso» colones) que deja al menos «margen» % sobre el costo.
+  function precioMinimo(costo, margen, paso) {
+    paso = paso || 50; if (!(costo >= 0) || !(margen < 100)) return null;
+    var exacto = Math.round(costo * 100 / (100 - Math.max(0, margen)) * 1000) / 1000; // sin errores de coma flotante
+    return Math.ceil(exacto / paso) * paso;
+  }
+  // Tipo de combo de un grupo (igual que la tienda): prefijo «Figura» → figura; «Pieza»/«Maceta» o grupo que lo diga → pieza.
+  function tipoCombo(g) { if (!g) return null; var k = String(g.prefijo || "").trim(); if (/^figura/i.test(k)) return "figura"; if (/^(pieza|maceta)/i.test(k) || /(pieza|maceta)/i.test(g.nombre || "")) return "pieza"; return null; }
+  /* Costo de lo que agrega un combo: pincel fino, pincel cuadrado y el tarrito más caro de producir entre los colores.
+     Devuelve también los totales por tipo (null si falta algún costo). */
+  function extrasCombo(D, costos) {
+    var G = {}; (D.grupos || []).forEach(function (g) { G[g.id] = g; });
+    var nom = function (p) { var g = G[p.grupo_id]; return (g && g.prefijo || "") + p.nombre; };
+    var costo = function (n) { return costos[n] != null ? +costos[n] : null; };
+    var pre = function (p, re) { var g = G[p.grupo_id]; return g && re.test(String(g.prefijo || "") + " " + (g.nombre || "")); };
+    var pinc = (D.prods || []).filter(function (p) { return pre(p, /pincel/i); });
+    var cPin = function (re) { var p = pinc.filter(function (x) { return re.test(x.nombre); })[0]; return p ? costo(nom(p)) : null; };
+    var fino = cPin(/fin/i), cuad = cPin(/cuadrad|plano/i), tar = null;
+    (D.prods || []).filter(function (p) { return pre(p, /pintura/i); }).forEach(function (p) {
+      var vs = (D.vars || []).filter(function (v) { return v.producto_id === p.id && v.precio != null; }).sort(function (a, b) { return a.precio - b.precio; });
+      var c = vs.length ? costo(nom(p) + " – " + vs[0].nombre) : costo(nom(p));
+      if (c != null) tar = tar == null ? c : Math.max(tar, c);
+    });
+    return { fino: fino, cuad: cuad, tar: tar,
+      figura: fino != null && tar != null ? fino + 3 * tar : null,
+      pieza: fino != null && cuad != null && tar != null ? fino + cuad + 5 * tar : null };
+  }
+  /* D: datos de la tienda del panel { grupos, prods, vars } (incluye lo oculto). costos: { nombre: costo }.
+     combo: { on, suma, suma_pieza }. Devuelve los que quedan por debajo del margen (con precio sugerido) y los que no tienen costo. */
+  function revisarPrecios(D, costos, margen, combo) {
+    var G = {}, r = { bajos: [], sinCosto: [], revisados: 0 }; (D.grupos || []).forEach(function (g) { G[g.id] = g; });
+    var nom = function (p) { var g = G[p.grupo_id]; return (g && g.prefijo || "") + p.nombre; };
+    var varsDe = function (p) { return (D.vars || []).filter(function (v) { return v.producto_id === p.id; }); };
+    var costo = function (n) { return costos[n] != null ? +costos[n] : null; };
+    var mide = function (it) {
+      if (!(it.p > 0)) return;
+      if (it.costo == null) { r.sinCosto.push(it.n); return; }
+      r.revisados++;
+      var m = (it.p - it.costo) / it.p * 100;
+      if (m < margen) r.bajos.push(Object.assign(it, { margen: Math.round(m * 10) / 10, sugerido: precioMinimo(it.costo, margen) }));
+    };
+    // costo de lo que agrega un combo: pinceles y el tarrito más caro de producir entre los colores
+    var ex = extrasCombo(D, costos), fino = ex.fino, cuad = ex.cuad, tar = ex.tar;
+    (D.prods || []).forEach(function (p) {
+      var g = G[p.grupo_id], n = nom(p);
+      if (g && g.con_tamanos && varsDe(p).length) varsDe(p).forEach(function (v) { mide({ tipo: "variante", id: v.id, n: n + " – " + v.nombre, p: v.precio, costo: costo(n + " – " + v.nombre), oculto: !!p.oculto }); });
+      else mide({ tipo: "producto", id: p.id, n: n, p: p.precio, costo: costo(n), oculto: !!p.oculto });
+      var t = tipoCombo(g);
+      if (t && combo && combo.on && p.precio != null) {
+        var suma = t === "pieza" ? (combo.suma_pieza != null ? combo.suma_pieza : 2500) : (combo.suma != null ? combo.suma : 1350);
+        var base = costo(n), ext = t === "pieza" ? [fino, cuad, tar, tar, tar, tar, tar] : [fino, tar, tar, tar];
+        var cc = base == null || ext.some(function (x) { return x == null; }) ? null : ext.reduce(function (a, b) { return a + b; }, base);
+        mide({ tipo: "combo", id: p.id, n: "Combo: " + n, p: p.precio_combo != null ? p.precio_combo : p.precio + suma, costo: cc, oculto: !!p.oculto, fijo: p.precio_combo != null });
+      }
+    });
+    r.bajos.sort(function (a, b) { return a.margen - b.margen; });
+    return r;
+  }
+
+  return { extrasCombo: extrasCombo, precioMinimo: precioMinimo, revisarPrecios: revisarPrecios, presupuestoHogar: presupuestoHogar, nombreBase: nombreBase, variacion: variacion, porCobrar: porCobrar, gananciaReal: gananciaReal, totalFijos: totalFijos, costeo: costeo, periodoDeFecha: periodoDeFecha, periodosEntre: periodosEntre, porPagar: porPagar, planilla: planilla, provisionAguinaldo: provisionAguinaldo, aguinaldoExcedente: aguinaldoExcedente, cargasDelMes: cargasDelMes, gastoCcss: gastoCcss, comprasVsCargado: comprasVsCargado, resumenIva: resumenIva, metaProgreso: metaProgreso, preciosBajos: preciosBajos, porDespachar: porDespachar, embudo: embudo, top: top, diaMas: diaMas,
     ORIGENES: ORIGENES, visitasPor: visitasPor, resumenVisitasMes: resumenVisitasMes, lunesDe: lunesDe,
     PROVINCIAS: PROVINCIAS, MATERIALES: MATERIALES, money: money, montoVenta: montoVenta, esVenta: esVenta,
     mesMas: mesMas, diasMes: diasMes, resumenMes: resumenMes, serieMeses: serieMeses, porProvincia: porProvincia, filasExcel: filasExcel };

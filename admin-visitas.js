@@ -6,8 +6,8 @@
   if (!AV || !C) return;
   var api = AV.api, el = AV.el, toast = AV.toast, $ = function (i) { return document.getElementById(i); };
   var VIS = [], hay = false, cargando = false, vista = "mes", modo = "mes";
-  var N = { dia: 14, semana: 8, mes: 6 }, COLOR = { ig: "#cf5c7c", fb: "#4f82c4", wa: "#25a35a", qr: "#e8b93f", otros: "#6f8a3a" };
-  var NOMBRE = { ig: "Instagram", fb: "Facebook", wa: "WhatsApp", qr: "QR", otros: "Otros" };
+  var N = { dia: 14, semana: 8, mes: 6 }, COLOR = { ig: "#cf5c7c", fb: "#4f82c4", wa: "#25a35a", maps: "#8a6fd1", qr: "#e8b93f", otros: "#6f8a3a" };
+  var NOMBRE = { ig: "Instagram", fb: "Facebook", wa: "WhatsApp", maps: "Google Maps", qr: "QR", otros: "Otros" };
   var MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
   /* ---------- datos ---------- */
@@ -61,7 +61,7 @@
     $("vi-tit").textContent = { dia: "Visitas por día (últimos 14 días)", semana: "Visitas por semana (últimas 8)", mes: "Visitas por mes (últimos 6)" }[modo];
     grafica(serie);
     var T = $("vi-tot"); T.textContent = "";
-    var tot = { ig: 0, fb: 0, wa: 0, qr: 0, otros: 0 }; serie.forEach(function (s) { C.ORIGENES.forEach(function (o) { tot[o] += s[o]; }); });
+    var tot = { ig: 0, fb: 0, wa: 0, maps: 0, qr: 0, otros: 0 }; serie.forEach(function (s) { C.ORIGENES.forEach(function (o) { tot[o] += s[o]; }); });
     C.ORIGENES.forEach(function (o) { var t = el("span", "tag", NOMBRE[o] + ": " + tot[o]); t.style.background = COLOR[o]; t.style.color = o === "qr" ? "#141210" : "#fff"; T.appendChild(t); });
     // resumen del mes con comparación
     var mes = hoy.slice(0, 7), R = C.resumenVisitasMes(VIS, AV.datos().pedidos || [], mes), A = C.resumenVisitasMes(VIS, AV.datos().pedidos || [], C.mesMas(mes, -1));
@@ -79,8 +79,8 @@
   var BASE = location.origin + location.pathname.replace(/[^/]*$/, "");
   function enlaces() {
     var L = $("vi-links"); L.textContent = "";
-    [["ig", "Instagram (bio)"], ["fb", "Facebook"], ["wa", "WhatsApp (estados y mensajes)"], ["qr", "QR de paquetes y volantes"]].forEach(function (x) {
-      var u = BASE + "?de=" + x[0], f = el("div", "vi-link");
+    [["ig", "Instagram (bio)"], ["fb", "Facebook"], ["wa", "WhatsApp (estados y mensajes)"], ["maps", "Google Maps (ficha del negocio)"], ["qr", "QR de paquetes y volantes"]].forEach(function (x) {
+      var u = BASE + x[0], f = el("div", "vi-link");
       f.appendChild(el("b", "", x[1])); f.appendChild(el("code", "", u));
       var b = el("button", "btn o sm", "Copiar"); b.type = "button";
       b.onclick = function () {
@@ -101,9 +101,9 @@
       qrEspera = setTimeout(function () { if (!window.qrcode) $("vi-qr").textContent = "No se pudo cargar el QR. Revisa tu internet y vuelve a abrir esta sección."; else qr(); }, 8000);
       return;
     }
-    var q = window.qrcode(0, "M"); q.addData(BASE + "?de=qr"); q.make();
+    var q = window.qrcode(0, "M"); q.addData(BASE + "qr"); q.make();
     var n = q.getModuleCount(), cel = 10, margen = 4, lado = (n + margen * 2) * cel, cv = document.createElement("canvas");
-    cv.width = lado; cv.height = lado; cv.setAttribute("role", "img"); cv.setAttribute("aria-label", "Código QR que lleva a " + BASE + "?de=qr");
+    cv.width = lado; cv.height = lado; cv.setAttribute("role", "img"); cv.setAttribute("aria-label", "Código QR que lleva a " + BASE + "qr");
     var g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, lado, lado); g.fillStyle = "#141210";
     for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect((c + margen) * cel, (r + margen) * cel, cel, cel);
     cv.style.width = "220px"; var Q = $("vi-qr"); Q.textContent = ""; Q.appendChild(cv);

@@ -149,6 +149,8 @@ dialog h2{margin-bottom:.3rem}
 .sw{display:inline-flex;align-items:center;gap:6px;margin:0;font-weight:400;font-size:.9rem;min-height:36px;cursor:pointer}
 .sw input{width:20px;height:20px;min-height:0;padding:0;accent-color:var(--gr)}
 .prod .ctl .ed{margin-left:auto}
+.dash-bajo{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:12px 0;padding:12px 14px;border-radius:14px;background:#7a1f1a;color:#fff;border:1.5px solid #e0705a}.dash-bajo[hidden]{display:none}.dash-bajo b{display:block;margin-bottom:2px}.dash-bajo div div{font-size:.88rem;opacity:.9}.dash-bajo .btn{background:#fff;color:#7a1f1a}
+.daj-f{cursor:pointer;gap:10px}.daj-f>input{width:20px;height:20px;flex:none;margin:0}.daj-f>div:first-of-type{flex:1;min-width:0}
 .h-fila{display:grid;grid-template-columns:minmax(0,1fr) 120px auto;gap:6px;align-items:center;padding:4px 0}.h-fila input{margin:0}.dash-fila.h-res{border-top:1px solid var(--ln);padding-top:8px;margin-top:2px}.h-neg b{color:#e0705a}
 .t-oc{background:#3d3a36;color:#fff;margin-left:6px}.prod.oculto>.miniatura,.prod.oculto>div:not(.ctl),.nom.oculto{opacity:.55}#t-lista .sacc .vis{padding:4px 10px;min-height:32px}
 .chk{display:flex;align-items:center;gap:8px;font-weight:400}
@@ -161,6 +163,9 @@ dialog h2{margin-bottom:.3rem}
 .fotoacc{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .tam{display:grid;grid-template-columns:minmax(0,1fr) 84px auto auto;gap:6px;align-items:center;margin-bottom:6px}
 .tam .sw{font-size:.8rem}
+.pose{display:grid;grid-template-columns:56px minmax(0,1fr) auto auto;gap:8px;align-items:center;margin-bottom:8px}
+.pose .pz{width:56px;height:56px;border-radius:10px;border:1px solid var(--ln);background:var(--c2,#222) center/cover no-repeat;display:grid;place-items:center;font-size:.68rem;text-align:center;line-height:1.1;cursor:pointer;color:inherit;padding:0;overflow:hidden}
+.pose .pz img{width:100%;height:100%;object-fit:cover}.pose .pz-n{display:grid;gap:4px;min-width:0}.pose .pz-n input{min-width:0}.pose .sw{font-size:.8rem}
 .tam input[type=text]{min-width:0}
 dialog{overflow-y:auto}
 /* promociones */
@@ -209,6 +214,7 @@ dialog{overflow-y:auto}
 <section id="s-inicio" data-sec>
 <div class="hd"><div><h1 id="saludo">¡Hola de nuevo!</h1><div class="mu" id="mes-txt"></div></div></div>
 <div class="kp" id="kpis"></div>
+<div class="dash-bajo" id="dash-bajo" role="alert" hidden></div>
 <div class="aviso dash-av" id="dash-av" role="status" hidden></div>
 <div class="dos" style="margin-top:12px">
 <div class="c"><h3>Por despachar</h3><p class="s">Atrasados, hoy, mañana y los que aún no tienen fecha.</p><div id="dsp"></div></div>
@@ -230,7 +236,7 @@ dialog{overflow-y:auto}
 <div class="c" style="margin-top:12px"><h3>Lo que más se vende</h3><p class="s">Productos y clientes del período.</p>
 <div class="chips" id="top-rango"><button data-r="mes" aria-pressed="true">Este mes</button><button data-r="tres" aria-pressed="false">3 meses</button><button data-r="anio" aria-pressed="false">Este año</button></div>
 <div class="dash-top" id="top"></div></div>
-<div class="c" style="margin-top:12px"><h3>Precios bajos</h3><p class="s">Productos con poco margen entre precio y costo.</p><div id="bajos"></div></div>
+<div class="c" style="margin-top:12px"><h3>Precios bajos</h3><p class="s">Productos, tamaños y combos con menos margen que el mínimo, contando lo oculto.</p><div id="bajos"></div></div>
 </section>
 
 <section id="s-pedidos" data-sec hidden>
@@ -381,6 +387,7 @@ dialog{overflow-y:auto}
 <label for="dp-elegir">Foto (opcional)</label>
 <div class="fotofila"><div class="miniatura" id="dp-prev"></div><div class="fotoacc"><input id="dp-foto" type="file" accept="image/*" hidden><button type="button" class="btn o sm" id="dp-elegir">Tomar o elegir foto</button><button type="button" class="btn o sm" id="dp-quitar" hidden>Quitar foto</button></div></div>
 <div id="dp-tambox" hidden><label>Tamaños</label><div id="dp-tams"></div><button type="button" class="btn o sm" id="dp-addtam">+ Tamaño</button></div>
+<div id="dp-posebox" hidden><label>Poses u opciones a elegir (opcional)</label><p class="s" style="margin:0 0 6px">Cada una con su foto. El cliente elige una al comprar; todas tienen el precio del producto.</p><div id="dp-poses"></div><button type="button" class="btn o sm" id="dp-addpose">+ Pose</button></div>
 <p class="msg" id="dp-msg" role="alert"></p>
 <div class="botones ord"><button class="btn ok" value="si" id="dp-ok">Guardar</button><button class="btn o vol" value="no" formnovalidate>Volver</button><button class="btn pk del" value="borrar" id="dp-borrar" formnovalidate hidden>Borrar</button></div>
 </form></dialog>
@@ -458,7 +465,7 @@ dialog{overflow-y:auto}
 <dialog id="d-meta"><form method="dialog" id="f-meta" novalidate>
 <h2>Meta y margen</h2>
 <label for="dm-meta">Meta de ventas del mes (₡)</label><input id="dm-meta" type="number" inputmode="numeric" min="0" step="1">
-<label for="dm-margen">Avisarme si el margen baja de (%)</label><input id="dm-margen" type="number" inputmode="numeric" min="0" max="100" step="1">
+<label for="dm-margen">Avisarme si el margen baja de (%)</label><input id="dm-margen" type="number" inputmode="numeric" min="0" max="99" step="1">
 <p class="msg" id="dm-msg" role="alert"></p>
 <div class="botones"><button class="btn o" value="no" formnovalidate>Volver</button><button class="btn" value="si">Guardar</button></div>
 </form></dialog>
@@ -519,6 +526,14 @@ dialog{overflow-y:auto}
 <div class="botones"><button class="btn o" value="no" formnovalidate>Volver</button><button class="btn" value="si">Guardar costo</button></div>
 </form></dialog>
 
+<dialog id="d-ajpre"><form method="dialog" novalidate>
+<h2>Ajustar precios al margen mínimo</h2>
+<label for="daj-margen">Margen mínimo (%)</label><input id="daj-margen" type="number" inputmode="numeric" min="0" max="99" step="1">
+<p class="mu" id="daj-info" style="margin:8px 0"></p>
+<div id="daj-lista"></div>
+<p class="msg" id="daj-msg" role="alert"></p>
+<div class="botones"><button class="btn o" value="no" formnovalidate>Volver</button><button class="btn" type="button" id="daj-ok">Subir precios</button></div>
+</form></dialog>
 <dialog id="d-costos"><form method="dialog">
 <h2>Costos de tus productos</h2><p class="mu" id="dco-info"></p>
 <label for="dco-buscar">Buscar</label><input id="dco-buscar" autocomplete="off">
