@@ -258,6 +258,7 @@
         var br = el("button", "btn o sm", "Volver a pendiente"); br.onclick = function () { cambiaEstado(p, { estado: "pendiente", monto_final: null, cerrado_en: null }, "Pedido devuelto a pendientes"); }; acc.appendChild(br);
       }
       var be = el("button", "btn o sm", "Editar pedido"); be.onclick = function () { abrirEditarPedido(p); }; acc.appendChild(be);
+      var bb = el("button", "btn o sm", "Borrar"); bb.setAttribute("aria-label", "Borrar pedido #" + p.id); bb.onclick = function () { borrarVenta(p); }; acc.appendChild(bb);
       c.appendChild(acc); L.appendChild(c);
     });
   }
@@ -364,8 +365,9 @@
     D.returnValue = ""; D.showModal();
   }
   async function borrarVenta(p) {
-    if (p.origen !== "manual" || !(await confirma("¿Borrar esta venta?", (p.nombre || "Sin nombre") + " · " + C.money(C.montoVenta(p)) + ". No se puede deshacer."))) return;
-    try { await api("/rest/v1/pedidos?id=eq." + p.id, { method: "DELETE", prefer: "return=minimal" }); toast("Venta borrada"); await recargar(); } catch (e) { if (e.status !== 401) toast(errorTxt(e)); }
+    var web = p.origen !== "manual", que = web ? "pedido #" + p.id : "venta";
+    if (!(await confirma("¿Borrar " + (web ? "este " : "esta ") + que + "?", (p.nombre || "Sin nombre") + " · " + C.money(C.montoVenta(p)) + ". Desaparece del panel y de tus cuentas. No se puede deshacer."))) return;
+    try { await api("/rest/v1/pedidos?id=eq." + p.id, { method: "DELETE", prefer: "return=minimal" }); toast(web ? "Pedido borrado" : "Venta borrada"); await recargar(); } catch (e) { if (e.status !== 401) toast(errorTxt(e)); }
   }
   $("f-venta").addEventListener("submit", async function (e) {
     if (e.submitter && e.submitter.value !== "si") return;
