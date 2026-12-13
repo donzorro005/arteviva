@@ -250,32 +250,24 @@
     $("dco-buscar").value = ""; $("dco-solo").checked = false; pintarCostos(); var D = $("d-costos"); D.returnValue = ""; D.showModal();
   }
   function norm(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
-  /* Códigos por costo: los costos cercanos se juntan en un grupo con un código (C1, C2…), un peso aproximado
-     y un costo general (el más alto del grupo). «Cercanos» = el más caro no pasa el % de diferencia (ajustes.juntar, 15 % por defecto)
-     sobre el más barato del grupo. Se guardan en panel_ajustes.valor.codigos = { "<costo general>": { c: "C1", g: 120 } }. */
-  var JUNTAR = 15;
+  /* Códigos por costo con rangos fijos (regla de Kevyn): cada costo cae en el primer rango cuyo tope lo cubre,
+     y el grupo usa ese tope como costo general. C1 = hasta ₡16, C2 = ₡17–30 … C8 = ₡501–1000.
+     Más de ₡1000 sigue en tramos de ₡500 (C9 = ₡1001–1500, C10 = ₡1501–2000…).
+     El peso aproximado de cada código se guarda en panel_ajustes.valor.codigos = { "<tope>": { c: "C1", g: 120 } }. */
+  var TOPES = [16, 30, 50, 100, 150, 250, 500, 1000], PASO = 500;
   function codigos() { return (E.ajustes && E.ajustes.codigos) || {}; }
-  function juntar() { var j = E.ajustes && E.ajustes.juntar; return j != null && j >= 0 ? +j : JUNTAR; }
-  function agrupar(lista) {
-    var vals = {}; lista.forEach(function (x) { var c = E.costos[x.n]; if (c != null) vals[c] = true; });
-    var orden = Object.keys(vals).map(Number).sort(function (a, b) { return a - b; }), tol = juntar() / 100, grupos = [], g = null;
-    orden.forEach(function (v) { if (g && v <= g.min * (1 + tol) + 0.5) { g.costos.push(v); g.max = v; } else { g = { min: v, max: v, costos: [v] }; grupos.push(g); } });
-    return grupos;
+  function rango(c) {
+    for (var i = 0; i < TOPES.length; i++) if (c <= TOPES[i]) return { i: i, min: i ? TOPES[i - 1] + 1 : 0, tope: TOPES[i] };
+    var j = Math.ceil((c - TOPES[TOPES.length - 1]) / PASO), tope = TOPES[TOPES.length - 1] + j * PASO;
+    return { i: TOPES.length - 1 + j, min: tope - PASO + 1, tope: tope };
   }
-  // Da código a cada grupo. Si el grupo ya tenía código guardado (en su costo general o en alguno de sus costos), lo reusa con su peso.
   function asignarCodigos(lista) {
-    var M = Object.assign({}, codigos()), nuevo = false, max = 0, grupos = agrupar(lista), deCosto = {};
-    Object.keys(M).forEach(function (k) { var n = +String(M[k].c || "").replace(/\D/g, ""); if (n > max) max = n; });
-    var usados = {};
-    grupos.forEach(function (g) {
-      var k = M[g.max];
-      if (!k || usados[k.c]) { k = null; for (var i = g.costos.length - 1; i >= 0; i--) { var o = M[g.costos[i]]; if (o && !usados[o.c]) { k = { c: o.c, g: o.g }; break; } } }
-      if (!k) { max++; k = { c: "C" + max, g: null }; }
-      if (!M[g.max] || M[g.max].c !== k.c) { M[g.max] = k; nuevo = true; }
-      usados[k.c] = true; g.cod = k; g.costos.forEach(function (c) { deCosto[c] = g; });
-    });
-    if (nuevo) { E.ajustes = Object.assign({}, E.ajustes, { codigos: M }); AV.dash.guardarAjustes({ codigos: M }).catch(function () {}); }
-    return { grupos: grupos, de: deCosto };
+    var M = codigos(), por = {}, grupos = [], de = {};
+    lista.forEach(function (x) { var c = E.costos[x.n]; if (c == null || de[c]) return; var r = rango(c);
+      if (!por[r.tope]) { var k = M[r.tope] || {}; por[r.tope] = { min: r.min, max: r.tope, i: r.i, cod: { c: "C" + (r.i + 1), g: k.g > 0 ? k.g : null } }; grupos.push(por[r.tope]); }
+      de[c] = por[r.tope]; });
+    grupos.sort(function (a, b) { return a.i - b.i; });
+    return { grupos: grupos, de: de };
   }
   var vistaCo = null;
   function vista() { if (vistaCo) return vistaCo; try { vistaCo = localStorage.getItem("av-costos-vista"); } catch (e) {} return vistaCo || "grupo"; }
@@ -293,7 +285,6 @@
   function pintarCostos() {
     var L = $("dco-lista"), q = norm($("dco-buscar").value.trim()), solo = $("dco-solo").checked, v = vista(); L.textContent = "";
     [].forEach.call(document.querySelectorAll("#dco-vista button"), function (b) { b.setAttribute("aria-pressed", b.dataset.v === v ? "true" : "false"); });
-    $("dco-juntar-f").hidden = v !== "grupo"; if (document.activeElement !== $("dco-juntar")) $("dco-juntar").value = juntar();
     var todos = listaTienda(), A = asignarCodigos(todos);
     var codigoDe = function (x) { var c = E.costos[x.n]; return c != null && A.de[c] ? norm(A.de[c].cod.c) : ""; };
     var lst = todos.filter(function (x) { return (!q || norm(x.n).indexOf(q) >= 0 || codigoDe(x) === q) && (!solo || E.costos[x.n] == null); });
@@ -310,7 +301,7 @@
       if (q) caja.open = true;
       cab.appendChild(el("span", "co-cod", k.c));
       var inf = el("div", "co-inf"); inf.appendChild(el("b", "", C.money(g.max)));
-      inf.appendChild(el("span", "mu", plural(items.length, "producto", "productos") + (g.min < g.max ? " · costos de ₡" + g.min + " a ₡" + g.max : ""))); cab.appendChild(inf);
+      inf.appendChild(el("span", "mu", plural(items.length, "producto", "productos") + " · de ₡" + g.min + " a ₡" + g.max)); cab.appendChild(inf);
       var pw = el("label", "co-peso"), pi = el("input"); pw.appendChild(el("span", "mu", "Peso aprox."));
       pi.type = "number"; pi.min = "0"; pi.step = "1"; pi.inputMode = "numeric"; pi.placeholder = "g"; pi.setAttribute("aria-label", "Peso aproximado del código " + k.c + " en gramos"); pi.value = k.g > 0 ? k.g : "";
       pi.onclick = function (e) { e.stopPropagation(); }; pi.onkeydown = function (e) { if (e.key === " " || e.key === "Enter") e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); pi.blur(); } };
@@ -322,7 +313,7 @@
         r.appendChild(el("span", "mu", (c !== g.max ? "costo ₡" + c + " · " : "") + (x.p > 0 ? C.money(x.p) + " · " + Math.round((x.p - g.max) / x.p * 100) + " %" : "sin precio"))); ul.appendChild(r); });
       var dif = items.filter(function (x) { return E.costos[x.n] !== g.max; });
       if (dif.length) {
-        var ap = el("button", "btn o sm", "Usar ₡" + g.max + " como costo " + (dif.length === 1 ? "del más barato" : "de los " + dif.length + " más baratos")); ap.type = "button"; ap.style.marginTop = "8px";
+        var ap = el("button", "btn o sm", "Poner ₡" + g.max + " como costo real " + (dif.length === 1 ? "al producto que no lo tiene" : "a los " + dif.length + " que no lo tienen")); ap.type = "button"; ap.style.marginTop = "8px";
         ap.onclick = async function () { ap.disabled = true; try { for (var i = 0; i < dif.length; i++) await AV.dash.guardarCosto(dif[i].n, g.max); AV.toast("Costo de " + k.c + " igualado a ₡" + g.max); pintarCostos(); } catch (er) { ap.disabled = false; if (er.status !== 401) $("dco-msg").textContent = AV.errorTxt(er); } };
         ul.appendChild(ap);
       }
@@ -336,14 +327,9 @@
   async function guardarPeso(c, inp) {
     var txt = inp.value.trim(), g = Math.round(+txt), Ms = $("dco-msg"); Ms.textContent = "";
     if (txt && !(g >= 0)) { Ms.textContent = "Escribe un peso válido en gramos."; return; }
-    var M = Object.assign({}, codigos()); M[c] = Object.assign({}, M[c], { g: txt ? g : null });
+    var M = Object.assign({}, codigos()); M[c] = { c: "C" + (rango(c).i + 1), g: txt ? g : null };
     try { await AV.dash.guardarAjustes({ codigos: M }); AV.toast("Peso de " + M[c].c + " guardado"); }
     catch (er) { if (er.status !== 401) Ms.textContent = AV.errorTxt(er); }
-  }
-  async function guardarJuntar() {
-    var v = Math.round(+$("dco-juntar").value); if (!(v >= 0 && v <= 100)) { $("dco-msg").textContent = "Escribe un porcentaje entre 0 y 100."; return; }
-    $("dco-msg").textContent = ""; E.ajustes = Object.assign({}, E.ajustes, { juntar: v }); pintarCostos();
-    try { await AV.dash.guardarAjustes({ juntar: v }); } catch (er) { if (er.status !== 401) $("dco-msg").textContent = AV.errorTxt(er); }
   }
   async function guardarCosto(n, inp) {
     var txt = inp.value.trim(), v = Math.round(+txt), M = $("dco-msg"); M.textContent = "";
@@ -359,7 +345,7 @@
   $("f-meta").addEventListener("submit", guardarMeta);
   $("daj-margen").oninput = function () { AJ.marca = {}; pintarAjuste(); };
   $("daj-ok").onclick = aplicarAjuste;
-  $("dco-buscar").oninput = pintarCostos; $("dco-solo").onchange = pintarCostos; $("dco-juntar").onchange = guardarJuntar;
+  $("dco-buscar").oninput = pintarCostos; $("dco-solo").onchange = pintarCostos;
   [].forEach.call(document.querySelectorAll("#dco-vista button"), function (b) { b.onclick = function () { vistaCo = b.dataset.v; try { localStorage.setItem("av-costos-vista", b.dataset.v); } catch (e) {} pintarCostos(); }; });
   $("d-costos").addEventListener("close", function () { AV.repintar(); });
   [].forEach.call(document.querySelectorAll("#top-rango button"), function (b) { b.onclick = function () { periodoTop = b.dataset.r; [].forEach.call(b.parentNode.children, function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); pintarTop(AV.datos()); }; });
