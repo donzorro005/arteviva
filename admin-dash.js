@@ -250,20 +250,71 @@
     $("dco-buscar").value = ""; $("dco-solo").checked = false; pintarCostos(); var D = $("d-costos"); D.returnValue = ""; D.showModal();
   }
   function norm(t) { return String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); }
+  /* Códigos por costo: todos los productos con el mismo costo comparten un código (C1, C2…) y un peso aproximado.
+     Se guardan en panel_ajustes.valor.codigos = { "850": { c: "C1", g: 120 } } para que el código no cambie. */
+  function codigos() { return (E.ajustes && E.ajustes.codigos) || {}; }
+  function asignarCodigos(lista) {
+    var M = Object.assign({}, codigos()), nuevo = false, max = 0;
+    Object.keys(M).forEach(function (k) { var n = +String(M[k].c || "").replace(/\D/g, ""); if (n > max) max = n; });
+    var vals = {}; lista.forEach(function (x) { var c = E.costos[x.n]; if (c != null) vals[c] = true; });
+    Object.keys(vals).map(Number).sort(function (a, b) { return a - b; }).forEach(function (v) {
+      if (!M[v]) { max++; M[v] = { c: "C" + max, g: null }; nuevo = true; }
+    });
+    if (nuevo) { E.ajustes = Object.assign({}, E.ajustes, { codigos: M }); AV.dash.guardarAjustes({ codigos: M }).catch(function () {}); }
+    return M;
+  }
+  var vistaCo = null;
+  function vista() { if (vistaCo) return vistaCo; try { vistaCo = localStorage.getItem("av-costos-vista"); } catch (e) {} return vistaCo || "grupo"; }
+  function pesoTxt(g) { return g > 0 ? "≈ " + (g >= 1000 ? pct(Math.round(g / 100) / 10) + " kg" : g + " g") : "sin peso"; }
+  function filaCosto(x, M) {
+    var f = el("div", "li"), iz = el("div"), inp = el("input"), mg = el("div", "mu"); iz.appendChild(el("b", "", x.n));
+    var pinta = function () { var c = E.costos[x.n], k = c != null && M[c];
+      mg.textContent = (k ? k.c + " · " + pesoTxt(k.g) + " · " : "") + "Precio " + (x.p > 0 ? C.money(x.p) : "sin precio") + (c != null && x.p > 0 ? " · margen " + Math.round((x.p - c) / x.p * 100) + " %" : ""); };
+    pinta(); iz.appendChild(mg);
+    inp.type = "number"; inp.min = "0"; inp.step = "1"; inp.inputMode = "numeric"; inp.className = "dash-costo"; inp.placeholder = "₡"; inp.setAttribute("aria-label", "Costo de " + x.n); inp.value = E.costos[x.n] != null ? E.costos[x.n] : "";
+    inp.onchange = async function () { await guardarCosto(x.n, inp); M = asignarCodigos(listaTienda()); pinta(); };
+    var de = el("div", "dash-acc"), cal = el("button", "btn o sm", "Calcular"); cal.type = "button"; cal.setAttribute("aria-label", "Calcular precio de " + x.n); cal.onclick = function () { $("d-costos").close(); AV.costeo.abrir(x.n); };
+    de.appendChild(inp); de.appendChild(cal); f.appendChild(iz); f.appendChild(de); return f;
+  }
   function pintarCostos() {
-    var L = $("dco-lista"), q = norm($("dco-buscar").value.trim()), solo = $("dco-solo").checked; L.textContent = "";
-    var todos = listaTienda(), lst = todos.filter(function (x) { return (!q || norm(x.n).indexOf(q) >= 0) && (!solo || E.costos[x.n] == null); });
+    var L = $("dco-lista"), q = norm($("dco-buscar").value.trim()), solo = $("dco-solo").checked, v = vista(); L.textContent = "";
+    [].forEach.call(document.querySelectorAll("#dco-vista button"), function (b) { b.setAttribute("aria-pressed", b.dataset.v === v ? "true" : "false"); });
+    var todos = listaTienda(), M = asignarCodigos(todos);
+    var codigoDe = function (x) { var c = E.costos[x.n]; return c != null && M[c] ? norm(M[c].c) : ""; };
+    var lst = todos.filter(function (x) { return (!q || norm(x.n).indexOf(q) >= 0 || codigoDe(x) === q) && (!solo || E.costos[x.n] == null); });
     $("dco-info").textContent = plural(todos.filter(function (x) { return E.costos[x.n] == null; }).length, "producto sin costo", "productos sin costo");
     if (!lst.length) { L.appendChild(el("p", "vacio", "Ningún producto coincide.")); return; }
-    lst.forEach(function (x) {
-      var f = el("div", "li"), iz = el("div"), inp = el("input"), mg = el("div", "mu"); iz.appendChild(el("b", "", x.n));
-      var pinta = function () { var c = E.costos[x.n]; mg.textContent = "Precio " + (x.p > 0 ? C.money(x.p) : "sin precio") + (c != null && x.p > 0 ? " · margen " + Math.round((x.p - c) / x.p * 100) + " %" : ""); };
-      pinta(); iz.appendChild(mg);
-      inp.type = "number"; inp.min = "0"; inp.step = "1"; inp.inputMode = "numeric"; inp.className = "dash-costo"; inp.placeholder = "₡"; inp.setAttribute("aria-label", "Costo de " + x.n); inp.value = E.costos[x.n] != null ? E.costos[x.n] : "";
-      inp.onchange = async function () { await guardarCosto(x.n, inp); pinta(); };
-      var de = el("div", "dash-acc"), cal = el("button", "btn o sm", "Calcular"); cal.type = "button"; cal.setAttribute("aria-label", "Calcular precio de " + x.n); cal.onclick = function () { $("d-costos").close(); AV.costeo.abrir(x.n); };
-      de.appendChild(inp); de.appendChild(cal); f.appendChild(iz); f.appendChild(de); L.appendChild(f);
+    if (v !== "grupo") { lst.forEach(function (x) { L.appendChild(filaCosto(x, M)); }); return; }
+    // Vista por costo: un bloque por cada costo, ordenado del más barato al más caro; los que no tienen costo al final.
+    var G = {}, sin = [];
+    lst.forEach(function (x) { var c = E.costos[x.n]; if (c == null) sin.push(x); else (G[c] = G[c] || []).push(x); });
+    Object.keys(G).map(Number).sort(function (a, b) { return a - b; }).forEach(function (c) {
+      var k = M[c], items = G[c], caja = el("details", "co-grupo"), sum = el("summary"), cab = el("div", "co-cab");
+      if (q) caja.open = true;
+      cab.appendChild(el("span", "co-cod", k.c));
+      var inf = el("div", "co-inf"); inf.appendChild(el("b", "", C.money(c))); inf.appendChild(el("span", "mu", plural(items.length, "producto", "productos"))); cab.appendChild(inf);
+      var pw = el("label", "co-peso"), pi = el("input"); pw.appendChild(el("span", "mu", "Peso aprox."));
+      pi.type = "number"; pi.min = "0"; pi.step = "1"; pi.inputMode = "numeric"; pi.placeholder = "g"; pi.setAttribute("aria-label", "Peso aproximado del código " + k.c + " en gramos"); pi.value = k.g > 0 ? k.g : "";
+      pi.onclick = function (e) { e.stopPropagation(); }; pi.onkeydown = function (e) { if (e.key === " " || e.key === "Enter") e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); pi.blur(); } };
+      pi.onchange = async function () { await guardarPeso(c, pi); };
+      var gx = el("span", "mu", "g"); var pf = el("div", "co-pin"); pf.appendChild(pi); pf.appendChild(gx); pw.appendChild(pf); cab.appendChild(pw);
+      sum.appendChild(cab); caja.appendChild(sum);
+      var ul = el("div", "co-items");
+      items.forEach(function (x) { var r = el("div", "co-item"); r.appendChild(el("span", "", x.n));
+        r.appendChild(el("span", "mu", x.p > 0 ? C.money(x.p) + " · " + Math.round((x.p - c) / x.p * 100) + " %" : "sin precio")); ul.appendChild(r); });
+      caja.appendChild(ul); L.appendChild(caja);
     });
+    if (sin.length) {
+      var h = el("h3", "dash-h", "Sin costo (" + sin.length + ")"); h.style.marginTop = "14px"; L.appendChild(h);
+      sin.forEach(function (x) { L.appendChild(filaCosto(x, M)); });
+    }
+  }
+  async function guardarPeso(c, inp) {
+    var txt = inp.value.trim(), g = Math.round(+txt), Ms = $("dco-msg"); Ms.textContent = "";
+    if (txt && !(g >= 0)) { Ms.textContent = "Escribe un peso válido en gramos."; return; }
+    var M = Object.assign({}, codigos()); M[c] = Object.assign({}, M[c], { g: txt ? g : null });
+    try { await AV.dash.guardarAjustes({ codigos: M }); AV.toast("Peso de " + M[c].c + " guardado"); }
+    catch (er) { if (er.status !== 401) Ms.textContent = AV.errorTxt(er); }
   }
   async function guardarCosto(n, inp) {
     var txt = inp.value.trim(), v = Math.round(+txt), M = $("dco-msg"); M.textContent = "";
@@ -280,6 +331,7 @@
   $("daj-margen").oninput = function () { AJ.marca = {}; pintarAjuste(); };
   $("daj-ok").onclick = aplicarAjuste;
   $("dco-buscar").oninput = pintarCostos; $("dco-solo").onchange = pintarCostos;
+  [].forEach.call(document.querySelectorAll("#dco-vista button"), function (b) { b.onclick = function () { vistaCo = b.dataset.v; try { localStorage.setItem("av-costos-vista", b.dataset.v); } catch (e) {} pintarCostos(); }; });
   $("d-costos").addEventListener("close", function () { AV.repintar(); });
   [].forEach.call(document.querySelectorAll("#top-rango button"), function (b) { b.onclick = function () { periodoTop = b.dataset.r; [].forEach.call(b.parentNode.children, function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); }); pintarTop(AV.datos()); }; });
   var abrirMas = function () { var D = $("d-mas"); D.returnValue = ""; D.showModal(); };
