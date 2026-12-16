@@ -911,31 +911,36 @@ try{COMBO=leeCombo(JSON.parse(localStorage.getItem("av-combo")||"null"))}catch(e
 /* Tipo de combo según el grupo: prefijo «Figura» → figura; prefijo o grupo de piezas o macetas → pieza. */
 function tipoComboDe(k,grp){k=String(k||"").trim();if(/^figura/i.test(k))return"figura";if(/^(pieza|maceta)/i.test(k)||/(pieza|maceta)/i.test(grp||""))return"pieza";return null}
 var COMBO_T={figura:{n:3,pinc:"Pincel fino",txt:"pincel fino y 3 pinturas",inc:"un pincel fino y 3 tarritos de pintura"},pieza:{n:5,pinc:"Pincel cuadrado y pincel fino",txt:"pincel cuadrado, pincel fino y 5 pinturas",inc:"un pincel cuadrado, un pincel fino y 5 tarritos de pintura"}};
+/* COMBOS ESPECIALES: nombre de la figura (sin tildes, en minúscula) → lo que cambia de su combo.
+   n = cuántas pinturas lleva; solo = colores permitidos (si queda uno solo, ya va puesto). El precio del combo se pone en el panel. */
+var COMBO_ESP={"mickey mouse carita y guante":{n:1,solo:["Negro"],txt:"pincel fino y 1 pintura negra",inc:"un pincel fino y 1 tarrito de pintura negra"}};
+function cfgCombo(f){var t=tipoCombo(f);if(!t)return null;var b=COMBO_T[t],e=COMBO_ESP[sinTilde(f.d)];if(!e)return b;var r={},k;for(k in b)r[k]=b[k];for(k in e)r[k]=e[k];return r}
+function coloresDe(f){var c=cfgCombo(f),l=coloresCombo();return c&&c.solo?l.filter(function(x){return c.solo.indexOf(x.d)>-1}):l}
 function tipoCombo(f){return f?tipoComboDe(f.kp,f.grp):null}
 function precioCombo(f){var t=tipoCombo(f);if(!t)return null;return f.pc!=null?f.pc:f.p!=null?f.p+(t==="pieza"?COMBO.sumaPieza:COMBO.suma):null}
 function coloresCombo(){var r=[];CATS.forEach(function(C){if(C.n!=="Pinturas")return;C.g.forEach(function(G){G.l.forEach(function(o){var x=(o.z||[]).filter(function(v){return v.p!=null}).sort(function(a,b){return a.p-b.p})[0];if(x)r.push({id:o.id,d:o.d,c:o.c,x:x})})})});return r}
 function colorPorId(i){return coloresCombo().filter(function(c){return c.id===i})[0]}
 function findCombo(id){var k=id.slice(1).split("~"),f=find(k[0]),t=tipoCombo(f);if(f&&f.op&&!f.opA)return undefined;if(!f||!t||!COMBO.on||!k[1]||precioCombo(f)==null)return undefined;
-var cs=k[1].split(".").map(colorPorId);if(cs.length!==COMBO_T[t].n||cs.some(function(c){return!c}))return undefined;
-return{id:id,n:"Combo: "+f.n+" · "+COMBO_T[t].pinc+" · Pinturas: "+cs.map(function(c){return c.d}).join(", "),d:"Combo "+f.d,p:precioCombo(f),c:f.c,cat:"Combos",grp:"Combo",base:"Combo: "+f.n,figs:[f].concat(cs.map(function(c){return c.x})),combo:true}}
+var cf=cfgCombo(f),cs=k[1].split(".").map(colorPorId);if(cs.length!==cf.n||cs.some(function(c){return!c||(cf.solo&&cf.solo.indexOf(c.d)<0)}))return undefined;
+return{id:id,n:"Combo: "+f.n+" · "+cf.pinc+" · Pinturas: "+cs.map(function(c){return c.d}).join(", "),d:"Combo "+f.d,p:precioCombo(f),c:f.c,cat:"Combos",grp:"Combo",base:"Combo: "+f.n,figs:[f].concat(cs.map(function(c){return c.x})),combo:true}}
 function pincelMin(re){var l=PRODUCTS.filter(function(x){return re.test(x.n)&&x.p!=null}).map(function(x){return x.p});return l.length?Math.min.apply(null,l):null}
-function ahorroCombo(f){var t=tipoCombo(f),cs=coloresCombo(),fino=pincelMin(/^Pincel: .*fin/i),cua=pincelMin(/^Pincel: .*(plano|cuadrad)/i);if(!t||!cs.length||f.p==null||fino==null||(t==="pieza"&&cua==null))return 0;
-var tar=Math.min.apply(null,cs.map(function(c){return c.x.p}));return f.p+fino+(t==="pieza"?cua:0)+COMBO_T[t].n*tar-precioCombo(f)}
+function ahorroCombo(f){var t=tipoCombo(f),cs=coloresDe(f),fino=pincelMin(/^Pincel: .*fin/i),cua=pincelMin(/^Pincel: .*(plano|cuadrad)/i);if(!t||!cs.length||f.p==null||fino==null||(t==="pieza"&&cua==null))return 0;
+var tar=Math.min.apply(null,cs.map(function(c){return c.x.p}));return f.p+fino+(t==="pieza"?cua:0)+cfgCombo(f).n*tar-precioCombo(f)}
 function pintaCombos(){[].forEach.call(document.querySelectorAll(".cmb"),function(L){var f=PRODUCTS.filter(function(x){return x.id===L.dataset.id})[0],B=L.parentNode.querySelector("button.btn"),t=tipoCombo(f);
-if(!COMBO.on||!f||!t||precioCombo(f)==null||!coloresCombo().length||agotado(f)){L.hidden=true;L.textContent="";if(B&&f&&!agotado(f))B.textContent=tienePoses(f)?"Elegir pose":"Agregar";return}
+if(!COMBO.on||!f||!t||precioCombo(f)==null||!coloresDe(f).length||agotado(f)){L.hidden=true;L.textContent="";if(B&&f&&!agotado(f))B.textContent=tienePoses(f)?"Elegir pose":"Agregar";return}
 var ah=ahorroCombo(f);L.hidden=false;L.textContent="";var ck=document.createElement("input");ck.type="checkbox";ck.setAttribute("aria-label","Llevar "+f.d+" en combo");
-var tx=document.createElement("span");tx.innerHTML='<b>En combo '+money(precioCombo(f))+'</b> con '+COMBO_T[t].txt+(ah>0?' <em>Ahorrás '+money(ah)+'</em>':'');
-ck.onchange=function(){L.classList.toggle("on",ck.checked);if(B){B.textContent=ck.checked?(tienePoses(f)?"Elegir pose y colores":"Elegir colores"):(tienePoses(f)?"Elegir pose":"Agregar");B.setAttribute("aria-label",(ck.checked?"Elegir colores del combo de ":"Agregar ")+f.n)}};
+var tx=document.createElement("span");tx.innerHTML='<b>En combo '+money(precioCombo(f))+'</b> con '+cfgCombo(f).txt+(ah>0?' <em>Ahorrás '+money(ah)+'</em>':'');
+ck.onchange=function(){L.classList.toggle("on",ck.checked);if(B){B.textContent=ck.checked?(tienePoses(f)?"Elegir pose y colores":(coloresDe(f).length===1&&cfgCombo(f).solo?"Agregar combo":"Elegir colores")):(tienePoses(f)?"Elegir pose":"Agregar");B.setAttribute("aria-label",(ck.checked?"Elegir colores del combo de ":"Agregar ")+f.n)}};
 L.appendChild(ck);L.appendChild(tx)})}
-function abrirCombo(f){if(tienePoses(f)&&!f.opA){abrirPose(f,abrirCombo);return}var t=tipoCombo(f);if(!t)return;CMB={f:f,sel:[],n:COMBO_T[t].n,t:t};var D=document.getElementById("combo-dlg");document.getElementById("cb-tit").textContent="Combo: "+f.d;
+function abrirCombo(f){if(tienePoses(f)&&!f.opA){abrirPose(f,abrirCombo);return}var t=tipoCombo(f);if(!t)return;var cf=cfgCombo(f),cl=coloresDe(f);CMB={f:f,sel:[],n:cf.n,t:t,cf:cf};if(cf.solo&&cl.length===1)for(var z=0;z<cf.n;z++)CMB.sel.push(cl[0].id);var D=document.getElementById("combo-dlg");document.getElementById("cb-tit").textContent="Combo: "+f.d;
 var L=document.getElementById("cb-lista");L.textContent="";var g=document.createElement("div");g.className="el-g";
-coloresCombo().forEach(function(c){var b=document.createElement("button");b.type="button";b.className="el-f";b.dataset.id=c.id;
+cl.forEach(function(c){var b=document.createElement("button");b.type="button";b.className="el-f";b.dataset.id=c.id;
 var ph=document.createElement("span");ph.className="cb-sw";ph.style.background=c.c||"#ccc";var nm=document.createElement("span");nm.className="el-nm";nm.textContent=c.d;var n=document.createElement("span");n.className="el-n";n.hidden=true;
 b.appendChild(ph);b.appendChild(nm);b.appendChild(n);if(agotado(c.x)){b.disabled=true;nm.textContent=c.d+" (agotado)"}
 b.onclick=function(){if(CMB.sel.length>=CMB.n){document.getElementById("cb-falta").textContent="Ya elegiste "+CMB.n+". Quita uno abajo para cambiarlo.";return}CMB.sel.push(c.id);pintaCombo()};g.appendChild(b)});
 L.appendChild(g);pintaCombo();if(D.showModal)D.showModal();else D.setAttribute("open","")}
 function pintaCombo(){var s=CMB.sel,N=CMB.n,cu={};s.forEach(function(i){cu[i]=(cu[i]||0)+1});
-document.getElementById("cb-sub").textContent="Incluye "+(CMB.t==="pieza"?"la pieza":"la figura")+", "+COMBO_T[CMB.t].inc+". Elige "+N+" colores (puedes repetir). Llevas "+s.length+" de "+N+".";
+document.getElementById("cb-sub").textContent="Incluye "+(CMB.t==="pieza"?"la pieza":"la figura")+", "+CMB.cf.inc+"."+(CMB.cf.solo&&coloresDe(CMB.f).length===1?" El color ya va incluido.":" Elige "+N+(N===1?" color":" colores (puedes repetir)")+". Llevas "+s.length+" de "+N+".");
 [].forEach.call(document.querySelectorAll("#cb-lista .el-f"),function(b){var k=cu[b.dataset.id]||0,c=b.querySelector(".el-n");c.hidden=!k;c.textContent=k>1?"×"+k:"✓";b.setAttribute("aria-pressed",k?"true":"false")});
 var Q=document.getElementById("cb-sel");Q.textContent="";s.forEach(function(i,j){var c=colorPorId(i),x=document.createElement("button");x.type="button";x.className="el-chip";x.textContent=c.d+" ✕";x.setAttribute("aria-label","Quitar "+c.d);x.onclick=function(){CMB.sel.splice(j,1);pintaCombo()};Q.appendChild(x)});
 document.getElementById("cb-falta").textContent="";var ok=document.getElementById("cb-ok");ok.disabled=s.length!==N;ok.textContent=s.length===N?"Agregar combo · "+money(precioCombo(CMB.f)):"Faltan "+(N-s.length)}
