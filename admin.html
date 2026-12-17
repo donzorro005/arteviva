@@ -191,6 +191,15 @@ dialog{overflow-y:auto}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .rv-adm{display:grid;gap:6px}.rv-adm img{width:100%;max-width:320px;max-height:320px;object-fit:cover;border-radius:12px;display:block}.rv-adm .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rv-adm p{margin:0}.rv-adm .acc{display:flex;gap:8px;flex-wrap:wrap}.t-ye{background:var(--ye);color:var(--ink)}
 .vi-link{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln);flex-wrap:wrap}.vi-link:last-child{border:0}.vi-link code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:.85rem;color:var(--mu)}#vi-qr canvas{display:block;max-width:100%;height:auto}
+.cs-res{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-bottom:12px}.cs-k{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:10px 12px;display:grid;gap:2px}.cs-k b{font:700 1.2rem "Cormorant Garamond",Georgia,serif}.cs-k .mu{font-size:.8rem}
+#cs-lista{display:grid;gap:10px}.cs-card p{margin:0}.cs-card.cerrada{opacity:.65}.cs-tarde{color:#f2a5b8;font-weight:600}
+dialog.ancho{width:min(760px,calc(100vw - 24px))}
+.cs-it{display:grid;grid-template-columns:96px minmax(0,1fr) 72px 96px 80px auto;gap:6px;align-items:end;margin:6px 0}.cs-it input{margin:0;min-width:0}.cs-l{display:grid;gap:2px;font-size:.72rem;color:var(--mu);min-width:0}
+@media(max-width:620px){.cs-it{grid-template-columns:1fr 1fr 1fr auto;padding:8px;border:1px solid var(--ln);border-radius:12px}.cs-it .cs-nom{grid-column:1/-1;order:-1}.cs-it .cs-cod{grid-column:1/-1}}
+.cs-vi{display:grid;grid-template-columns:minmax(0,1fr) repeat(3,78px);gap:8px;align-items:end;padding:8px 0;border-bottom:1px solid var(--ln)}.cs-vn{display:grid;gap:2px}.cs-vn .mu{font-size:.8rem}.cs-n{display:grid;gap:2px;font-size:.75rem;color:var(--mu)}.cs-n input{margin:0}
+@media(max-width:560px){.cs-vi{grid-template-columns:repeat(3,1fr)}.cs-vn{grid-column:1/-1}}
+#av-fotos{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}.cs-foto{display:grid;gap:4px;width:120px;color:var(--mu);font-size:.75rem;text-decoration:none}.cs-foto img{width:120px;height:150px;object-fit:cover;border-radius:10px;border:1px solid var(--ln);background:#26221e}
+#av-hist{font-size:.8rem;color:var(--mu);padding-left:1.1rem;max-height:220px;overflow:auto}
 </style></head><body>
 
 <section id="entrada">
@@ -216,6 +225,7 @@ dialog{overflow-y:auto}
 <button data-s="pedidos"><i style="background:var(--bl)"></i>Pedidos</button>
 <button data-s="conta"><i style="background:var(--gr)"></i>Contabilidad</button>
 <button data-s="tienda"><i style="background:var(--li)"></i>Tienda</button>
+<button data-s="consig"><i style="background:var(--pk)"></i>Consignación</button>
 </nav>
 <button class="btn fab" id="b-mas" type="button" aria-label="Agregar venta o gasto">+</button>
 
@@ -297,6 +307,16 @@ dialog{overflow-y:auto}
 <p class="msg" id="kt-msg" role="alert"></p><div class="botones" style="justify-content:flex-start"><button class="btn" id="kt-guardar" type="button">Guardar porcentajes</button></div></div></div>
 </section>
 
+<section id="s-consig" data-sec hidden>
+<div class="hd"><h1>Consignación</h1><button class="btn sm" id="cs-nueva" type="button">+ Nueva acta</button></div>
+<p class="mu" style="margin:0 0 12px;font-size:.88rem">Actas de las tiras que dejas en comercios. Nada se borra: un acta se cierra y cada cambio queda en su historial.</p>
+<div class="c" id="cs-falta" hidden><h3>Falta un paso</h3><p class="s">Corre <b>etapa21-consignaciones.sql</b> en Supabase → SQL Editor y recarga el panel.</p></div>
+<div class="cs-res" id="cs-resumen"></div>
+<p class="msg" id="cs-msg" role="alert"></p>
+<div id="cs-lista"></div>
+<datalist id="cs-prods"></datalist>
+</section>
+
 <section id="s-tienda" data-sec hidden>
 <div class="hd"><h1>Tienda</h1><div class="chips" id="t-vistas" style="margin:0"><button data-v="prod" aria-pressed="true">Productos</button><button data-v="promo" aria-pressed="false">Promociones</button><button data-v="res" aria-pressed="false">Reseñas</button><button data-v="vis" aria-pressed="false">Visitas</button></div></div>
 <div id="t-v-prod">
@@ -372,6 +392,39 @@ dialog{overflow-y:auto}
 <div class="fila" style="margin-top:10px"><div><label for="de-total">Total del pedido (₡)</label><input id="de-total" type="number" inputmode="numeric" min="0" step="1"></div><div><p class="mu" id="de-calc" style="margin:26px 0 0"></p></div></div>
 <p class="msg" id="de-msg" role="alert"></p>
 <div class="botones"><button class="btn o" value="no" formnovalidate>Volver</button><button class="btn" value="si" id="de-ok">Guardar cambios</button></div>
+</form></dialog>
+<dialog id="d-acta-ed" class="ancho"><form method="dialog" id="f-acta-ed" novalidate>
+<h2 id="ae-tit">Nueva acta de consignación</h2>
+<div class="fila"><div><label for="ae-num">N.º de acta</label><input id="ae-num" maxlength="20" required></div><div><label for="ae-tiras">Tiras entregadas</label><input id="ae-tiras" type="number" min="0" step="1" inputmode="numeric"></div></div>
+<div class="fila"><div><label for="ae-fecha">Fecha de entrega</label><input id="ae-fecha" type="date"></div><div><label for="ae-prox">Próxima visita</label><input id="ae-prox" type="date"></div></div>
+<label for="ae-com">Comercio</label><input id="ae-com" maxlength="120" required>
+<div class="fila"><div><label for="ae-enc">Propietario o encargado</label><input id="ae-enc" maxlength="120"></div><div><label for="ae-ced">Cédula</label><input id="ae-ced" maxlength="40" inputmode="numeric"></div></div>
+<div class="fila"><div><label for="ae-tel">Teléfono</label><input id="ae-tel" maxlength="40" inputmode="tel"></div><div><label for="ae-dir">Dirección</label><input id="ae-dir" maxlength="300"></div></div>
+<h3 style="margin:16px 0 4px">Inventario entregado</h3>
+<p class="mu" style="margin:0;font-size:.8rem">Puedes escribir el combo o elegirlo de la lista de la tienda.</p>
+<div id="ae-items"></div>
+<button type="button" class="btn o sm" id="ae-mas">+ Agregar combo</button>
+<p class="mu" id="ae-total" style="margin:10px 0 0"></p>
+<label for="ae-notas">Notas</label><textarea id="ae-notas" maxlength="2000" rows="2"></textarea>
+<div id="ae-foto-box"><label for="ae-foto">Foto del acta en papel</label><input id="ae-foto" type="file" accept="image/*" multiple></div>
+<p class="msg" id="ae-msg" role="alert"></p>
+<div class="botones"><button class="btn o" value="no" formnovalidate>Cancelar</button><button class="btn" value="si" id="ae-ok">Guardar acta</button></div>
+</form></dialog>
+<dialog id="d-acta-ver" class="ancho"><form method="dialog">
+<h2 id="av-tit">Acta</h2>
+<div id="av-datos" style="display:grid;gap:2px;font-size:.92rem"></div>
+<h3 style="margin:16px 0 4px">Visita: qué se vendió</h3>
+<div id="av-items"></div>
+<p id="av-res" style="margin:10px 0 0;font-weight:600"></p>
+<div class="fila" style="align-items:end"><div><label for="av-prox">Próxima visita</label><input id="av-prox" type="date"></div><div><button type="button" class="btn" id="av-guardar" style="width:100%">Guardar visita</button></div></div>
+<h3 style="margin:16px 0 4px">Fotos</h3>
+<div id="av-fotos"></div>
+<div class="fila" style="align-items:end"><div><label for="av-foto-tipo">Tipo de foto</label><select id="av-foto-tipo"><option value="acta">Acta en papel</option><option value="visita">Visita</option><option value="otra">Otra</option></select></div><div><label class="btn o" for="av-foto" style="width:100%;text-align:center;cursor:pointer">+ Agregar foto</label><input id="av-foto" type="file" accept="image/*" multiple hidden></div></div>
+<h3 style="margin:16px 0 4px">Historial</h3>
+<button type="button" class="btn o sm" id="av-hist-b">Ver historial de cambios</button>
+<ul id="av-hist"></ul>
+<p class="msg" id="av-msg" role="alert"></p>
+<div class="botones"><button type="button" class="btn o" id="av-cerrar">Cerrar acta</button><button type="button" class="btn o" id="av-editar">Editar datos</button><button class="btn" value="no">Listo</button></div>
 </form></dialog>
 <dialog id="d-venta"><form method="dialog" id="f-venta">
 <h2 id="dv-tit">Agregar venta</h2><p class="mu" style="margin:0">Para ventas que no pasaron por la página.</p>
@@ -583,4 +636,5 @@ dialog{overflow-y:auto}
 <script src="admin-resenas.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha512-ZDSPMa/JM1D+7kdg2x3BsruQ6T/JpJo3jWDWkCZsP+5yVyp1KfESqLI+7RqB5k24F7p2cV7i2YHh/890y6P6Sw==" crossorigin="anonymous" referrerpolicy="no-referrer" async></script>
 <script src="admin-visitas.js"></script>
+<script src="admin-consig.js"></script>
 </body></html>

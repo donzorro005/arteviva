@@ -120,6 +120,7 @@
     pintarTodo();
     if (tiendaLista()) AV.tienda.cargar();
     if (window.AV && AV.visitas) AV.visitas.alMostrar();
+    if (window.AV && AV.consig) AV.consig.alMostrar(true);
   }
   function tiendaLista() { return window.AV && window.AV.tienda && !$("s-tienda").hidden; }
   function pintarTodo() { pintarInicio(); pintarPedidos(); pintarGastos(); pintarCuentas(); if (window.AV && AV.conta) AV.conta.pintar(); }
@@ -127,13 +128,14 @@
   /* ---------- navegación ---------- */
   function mostrar(s) {
     if (s === "gastos" || s === "cuentas") { var sub = s === "gastos" ? "gastos" : "reportes"; s = "conta"; if (window.AV && AV.conta) AV.conta.ponerVista(sub); }
-    if (["inicio", "pedidos", "conta", "tienda"].indexOf(s) < 0) s = "inicio";
+    if (["inicio", "pedidos", "conta", "tienda", "consig"].indexOf(s) < 0) s = "inicio";
     [].forEach.call(document.querySelectorAll("[data-sec]"), function (x) { x.hidden = x.id !== "s-" + s; });
     [].forEach.call(document.querySelectorAll("nav.tabs button"), function (b) { if (b.dataset.s === s) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
     if (location.hash !== "#" + s) history.replaceState(null, "", "#" + s);
     window.scrollTo(0, 0);
     if (tiendaLista()) AV.tienda.cargar();
     if (window.AV && AV.visitas) AV.visitas.alMostrar();
+    if (window.AV && AV.consig) AV.consig.alMostrar();
   }
 
   /* ---------- inicio ---------- */
