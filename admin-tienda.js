@@ -149,7 +149,10 @@
     }
     return p.precio == null ? "Sin precio" : money(p.precio);
   }
-  function filaProducto(p, g, hermanos) {
+  // Grupos extra donde el producto también se ve en la tienda (columna tambien_en, etapa 22).
+  function tambienEn(p) { return p && Array.isArray(p.tambien_en) ? p.tambien_en.map(Number) : []; }
+  function tbListo() { return D.prods.some(function (x) { return "tambien_en" in x; }); }
+  function filaProducto(p, g, hermanos, visto) {
     var f = el("div", "prod" + (p.oculto ? " oculto" : "")), i = hermanos.indexOf(p);
     f.appendChild(miniatura(p));
     var t = el("div"); t.appendChild(el("div", "nm", p.nombre));
@@ -157,6 +160,9 @@
     if (p.agotado) pr.appendChild(el("span", "tag t-ca", "Agotado")).style.marginLeft = "6px";
     if (p.nuevo) pr.appendChild(el("span", "tag t-pe", "Nuevo")).style.marginLeft = "6px";
     if (p.oculto) pr.appendChild(el("span", "tag t-oc", "Oculto")).style.marginLeft = "6px";
+    if (visto) pr.appendChild(el("span", "tag t-pe", "Viene de " + (g ? g.nombre : "otro grupo"))).style.marginLeft = "6px";
+    else { var otros = tambienEn(p).map(function (id) { var x = porId(D.grupos, id); return x && x.nombre; }).filter(Boolean);
+      if (otros.length) pr.appendChild(el("span", "tag t-pe", "También en " + otros.join(", "))).style.marginLeft = "6px"; }
     t.appendChild(pr); f.appendChild(t);
     var c = el("div", "ctl");
     [["agotado", "Agotado"], ["nuevo", "Nuevo"], ["oculto", "Oculto"]].forEach(function (k) {
@@ -165,8 +171,10 @@
       ch.onchange = function () { alternar(p, k[0], ch); };
       l.appendChild(ch); l.appendChild(document.createTextNode(k[1])); c.appendChild(l);
     });
-    c.appendChild(boton("▲", "Subir " + p.nombre, function () { mover(hermanos, p, -1, "productos"); }, i <= 0));
-    c.appendChild(boton("▼", "Bajar " + p.nombre, function () { mover(hermanos, p, 1, "productos"); }, i >= hermanos.length - 1));
+    if (!visto) {
+      c.appendChild(boton("▲", "Subir " + p.nombre, function () { mover(hermanos, p, -1, "productos"); }, i <= 0));
+      c.appendChild(boton("▼", "Bajar " + p.nombre, function () { mover(hermanos, p, 1, "productos"); }, i >= hermanos.length - 1));
+    }
     var e = editar(p.nombre, function () { abrirProducto(p); }); e.classList.add("ed"); c.appendChild(e);
     f.appendChild(c);
     return f;
@@ -183,10 +191,13 @@
       if (!gs.length) cuerpo.appendChild(el("p", "vacio", "Esta categoría no tiene grupos todavía."));
       gs.forEach(function (g) {
         var ps = hijos(D.prods, "grupo_id", g.id), gd = el("details", "grp");
-        var extra = ps.length + (ps.length === 1 ? " producto" : " productos");
+        var nTb = D.prods.filter(function (p) { return p.grupo_id !== g.id && tambienEn(p).indexOf(g.id) >= 0; }).length;
+        var extra = ps.length + (ps.length === 1 ? " producto" : " productos") + (nTb ? " + " + nTb + " de otro grupo" : "");
         gd.appendChild(resumen("g" + g.id, g.nombre, extra, gs, g, "grupos", editar(g.nombre, function () { abrirGrupo(g); })));
         ps.forEach(function (p) { gd.appendChild(filaProducto(p, g, ps)); });
-        if (!ps.length) gd.appendChild(el("p", "vacio", "Sin productos."));
+        var tb = D.prods.filter(function (p) { return p.grupo_id !== g.id && tambienEn(p).indexOf(g.id) >= 0; });
+        tb.forEach(function (p) { var gp = porId(D.grupos, p.grupo_id); gd.appendChild(filaProducto(p, gp, [p], g)); });
+        if (!ps.length && !tb.length) gd.appendChild(el("p", "vacio", "Sin productos."));
         var add = el("button", "btn o sm", "+ Producto en " + g.nombre); add.type = "button"; add.style.margin = "6px 0"; add.onclick = function () { abrirProducto(null, g.id); };
         gd.appendChild(add);
         cuerpo.appendChild(conAbierto(gd, "g" + g.id));
@@ -372,6 +383,29 @@
     $("dp-colorbox").hidden = !t; $("dp-tambox").hidden = !t; $("dp-posebox").hidden = !g || t;
     $("dp-medbox").hidden = !esFiguras(g);
     $("dp-pcbox").hidden = !esSuelta(g); placeholderCombo();
+    pintaTambien();
+  }
+  // Casillas «También mostrar en»: todos los grupos sin tamaños, menos el propio.
+  function pintaTambien() {
+    var B = $("dp-tb"), g = grupoActual(); if (!B || !pe) return;
+    [].slice.call(B.querySelectorAll("input")).forEach(function (ch) { var id = +ch.value; var i = pe.tb.indexOf(id); if (ch.checked && i < 0) pe.tb.push(id); if (!ch.checked && i >= 0) pe.tb.splice(i, 1); });
+    B.textContent = "";
+    var tams = !!(g && g.con_tamanos);
+    $("dp-tbbox").hidden = !g || tams;
+    if (!g || tams) return;
+    if (!tbListo()) { B.appendChild(el("p", "s", "Para usar esto, primero corre etapa22-producto-en-varios-grupos.sql en Supabase.")); return; }
+    ord(D.cats).forEach(function (c) {
+      hijos(D.grupos, "categoria_id", c.id).forEach(function (x) {
+        if (x.id === g.id || x.con_tamanos) return;
+        var l = el("label", "chk"), ch = el("input"); ch.type = "checkbox"; ch.value = x.id; ch.checked = pe.tb.indexOf(x.id) >= 0;
+        l.appendChild(ch); l.appendChild(document.createTextNode(c.nombre + " · " + x.nombre)); B.appendChild(l);
+      });
+    });
+  }
+  function leeTambien(g) {
+    var out = [];
+    [].slice.call($("dp-tb").querySelectorAll("input")).forEach(function (ch) { if (ch.checked) out.push(+ch.value); });
+    return g && g.con_tamanos ? [] : out.filter(function (id) { return id !== g.id; });
   }
   // Llevan combo: figuras sueltas (prefijo «Figura») y piezas o macetas (prefijo «Pieza»/«Maceta» o grupo que lo diga). Igual que la tienda.
   function tipoCombo(g) { if (!g) return null; var k = String(g.prefijo || "").trim(); if (/^figura/i.test(k)) return "figura"; if (/^(pieza|maceta)/i.test(k) || /(pieza|maceta)/i.test(g.nombre || "")) return "pieza"; return null; }
@@ -397,6 +431,7 @@
     $("dp-foto").value = ""; $("dp-tams").textContent = ""; $("dp-poses").textContent = "";
     var gp = p && D.grupos.filter(function (g) { return g.id === p.grupo_id; })[0];
     if (p) hijos(D.vars, "producto_id", p.id).forEach(gp && !gp.con_tamanos ? filaPose : filaTam);
+    pe.tb = tambienEn(p); $("dp-tb").textContent = "";
     ajustaGrupo(); fotoPrev();
     $("dp-borrar").hidden = !p; $("d-producto").returnValue = ""; $("d-producto").showModal();
   }
@@ -455,7 +490,7 @@
     }
     var pcombo = pe.prod ? (pe.prod.precio_combo != null ? pe.prod.precio_combo : null) : null;
     if (esSuelta(g)) { var pcx = leePrecio($("dp-pcombo").value, false); if (pcx.error) return { error: "Precio en combo: " + pcx.error.charAt(0).toLowerCase() + pcx.error.slice(1) }; pcombo = pcx.v; }
-    return { nombre: nombre, grupo: g, precio: pr.v, color: color, medida: medida, pcombo: pcombo, tams: tams, poses: poses };
+    return { nombre: nombre, grupo: g, precio: pr.v, color: color, medida: medida, pcombo: pcombo, tams: tams, poses: poses, tb: leeTambien(g) };
   }
   async function guardarProducto() {
     var d = leerProducto(), M = $("dp-msg"), B = $("dp-ok"); M.textContent = "";
@@ -468,6 +503,7 @@
       var cuerpo = { grupo_id: d.grupo.id, nombre: d.nombre, precio: d.precio, color: d.color, foto_url: foto };
       if (esFiguras(d.grupo) || (pe.prod && pe.prod.medida)) cuerpo.medida = d.medida;
       if (esSuelta(d.grupo) || (pe.prod && pe.prod.precio_combo != null)) cuerpo.precio_combo = d.pcombo;
+      if (tbListo()) cuerpo.tambien_en = d.tb;
       if (!pe.prod || pe.prod.grupo_id !== d.grupo.id) cuerpo.orden = sigOrden(D.prods.filter(function (x) { return x.grupo_id === d.grupo.id; }));
       var id;
       if (pe.prod) { id = pe.prod.id; await api("/rest/v1/productos?id=eq." + id, { method: "PATCH", body: cuerpo, prefer: "return=minimal" }); pe.prod = Object.assign({}, pe.prod, cuerpo); }
