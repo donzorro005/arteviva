@@ -663,6 +663,9 @@ if(P.foto)IMGS[n]=P.foto;if(P.nuevo)NUEVOS.push(n);if(P.agotado)AGOTADOS.push(n)
 if(!g.sz&&P.v&&P.v.length){o.op=P.v.map(function(V){var on=n+" – "+tx(V.d);if(V.agotado)AGOTADOS.push(on);return{id:String(V.id),d:tx(V.d),n:on,foto:V.foto||null}})}
 if(g.sz){o.z=(P.v||[]).map(function(V){var x={id:o.id+"v"+V.id,n:n+" – "+tx(V.d),d:tx(V.d),c:o.c,cat:c.n,grp:g.t,base:n,p:typeof V.p==="number"?V.p:null};if(V.agotado)AGOTADOS.push(x.n);PRODUCTS.push(x);return x})}else PRODUCTS.push(o);
 g.l.push(o)});c.g.push(g)});CATS.push(c)});
+/* TAMBIÉN EN: un producto puede verse en un segundo grupo de la tienda (es el mismo producto: mismo precio, mismo carrito). */
+var TAMBIEN_EN={"p43":"Navidad"};
+Object.keys(TAMBIEN_EN).forEach(function(id){var o=PRODUCTS.filter(function(x){return x.id===id})[0];if(!o)return;CATS.forEach(function(C){C.g.forEach(function(G){if(G.t===TAMBIEN_EN[id]&&G.l.indexOf(o)<0&&o.grp!==G.t)G.l.push(o)})})});
 FRANJA=J.franja&&typeof J.franja==="object"?J.franja:null;BANNERS=J.banners||[];TARJETAS=J.tarjetas||[];DESCUENTOS=J.descuentos||[];MAS_VENDIDOS=J.mas_vendidos||[];
 var S=document.getElementById("shop");S.textContent="";cart={};TIENDA_LISTA=true;
 drawPromos();drawShop();pintaCombos();drawInicio();cargarCarrito();YS.sinFiesta=true;try{drawCart()}finally{YS.sinFiesta=false}
